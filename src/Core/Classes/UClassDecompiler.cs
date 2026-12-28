@@ -544,6 +544,12 @@ namespace UELib.Core
 
             var statements = new Dictionary<uint, List<IUnrealNetObject>>();
             replicatedObjects.Sort((ro, ro2) => ro.RepKey.CompareTo(ro2.RepKey));
+            if (Package.ImportLinker != null)
+            {
+                // The key also has the reliable flag in it, but the conditions have to stay in their order.
+                replicatedObjects = replicatedObjects.OrderBy(ro => ro.RepOffset).ToList();
+            }
+
             for (var netIndex = 0; netIndex < replicatedObjects.Count; ++netIndex)
             {
                 var firstObject = replicatedObjects[netIndex];

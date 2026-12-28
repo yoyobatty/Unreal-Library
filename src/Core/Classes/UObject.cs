@@ -398,6 +398,12 @@ namespace UELib.Core
             DeserializeProperties(stream);
         }
 
+        private static bool IsComponentClass(UClass @class) =>
+            ((string)@class.Name).EndsWith("Component")
+            // e.g. UTVehicleWheel, but the class is mostly in another package
+            || @class.Package?.ImportLinker != null
+            && @class.EnumerateSuper(@class).Any(super => super.Name == "Component");
+
         private void DeserializeTemplate(IUnrealStream stream, UComponent component)
         {
             stream.Read(out component.TemplateOwnerClass);
@@ -473,7 +479,7 @@ namespace UELib.Core
                     // Simply for checking for the parent's class is not reliable without importing objects.
                     case UnknownObject _ when _Buffer.Length >= 12
                                               && IsTemplate()
-                                              && ((string)Class!.Name).EndsWith("Component"):
+                                              && IsComponentClass(Class!):
                         {
                             long backupPosition = _Buffer.Position;
 

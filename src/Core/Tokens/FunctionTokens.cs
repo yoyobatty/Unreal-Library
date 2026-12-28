@@ -40,12 +40,16 @@ namespace UELib.Core
 #pragma warning restore 642
                 }
 
-                private static byte GetInfixOperPrecedence(Token t)
+                private byte GetInfixOperPrecedence(Token t)
                 {
                     switch (t)
                     {
                         // The right side of && and ||
                         case SkipToken when t.Children.Count > 0:
+                            return GetInfixOperPrecedence(t.Children[0]);
+
+                        // Won't be written
+                        case PrimitiveCastToken cast when t.Children.Count > 0 && Decompiler.IsImplicitCast(cast):
                             return GetInfixOperPrecedence(t.Children[0]);
 
                         case NativeFunctionToken token when token.NativeItem.Type == FunctionType.Operator:
@@ -61,11 +65,8 @@ namespace UELib.Core
                     }
                 }
 
-                private static string PrecedenceToken(Token t, byte parentPrecedence, bool isRightOperand = false)
+                private string PrecedenceToken(Token t, byte parentPrecedence, bool isRightOperand = false)
                 {
-                    if (!(t is FunctionToken or SkipToken))
-                        return t.Decompile();
-
                     byte childPrecedence = GetInfixOperPrecedence(t);
                     if (childPrecedence == 0)
                         return t.Decompile();
@@ -76,17 +77,18 @@ namespace UELib.Core
                         : t.Decompile();
                 }
 
-                private static bool UnaryOperandNeedsParentheses(Token t)
+                private bool UnaryOperandNeedsParentheses(Token t)
                 {
                     return t switch
                     {
                         NativeFunctionToken { NativeItem.Type: FunctionType.Operator or FunctionType.Function } => true,
                         FinalFunctionToken { Function: var function } when function.IsOperator() => true,
+                        PrimitiveCastToken cast when t.Children.Count > 0 && Decompiler.IsImplicitCast(cast) => UnaryOperandNeedsParentheses(t.Children[0]),
                         _ => GetInfixOperPrecedence(t) > 0
                     };
                 }
 
-                private static string DecompileUnaryOperand(Token t)
+                protected string DecompileUnaryOperand(Token t)
                 {
                     return UnaryOperandNeedsParentheses(t)
                         ? $"({t.Decompile()})"
@@ -107,7 +109,8 @@ namespace UELib.Core
                     AssertSkipCurrentToken<EndFunctionParmsToken>();
 
                     // Only space out if we have a non-symbol operator name.
-                    return NeedsSpace(operatorName)
+                    // Also for '- 1', because the compiler turns '-1' into a single number.
+                    return NeedsSpace(operatorName) || (operatorName == "-" && operand.Length > 0 && char.IsDigit(operand[0]))
                         ? $"{operatorName} {operand}"
                         : $"{operatorName}{operand}";
                 }
@@ -149,7 +152,7 @@ namespace UELib.Core
                     return output;
                 }
 
-                private string DecompileParms()
+                protected string DecompileParms()
                 {
                     var tokens = new List<Tuple<Token, string>>();
                     {
@@ -175,7 +178,16 @@ namespace UELib.Core
 
                             // End ")"
                             case EndFunctionParmsToken _:
-                                output = new StringBuilder(output.ToString().TrimEnd(','));
+                                // The older compilers only write a skipped parameter if there is a ',' for it.
+                                if (Package.ImportLinker == null || Package.Version >= (uint)PackageObjectLegacyVersion.UE3)
+                                {
+                                    output = new StringBuilder(output.ToString().TrimEnd(','));
+                                }
+                                else if (i > 0 && tokens[i - 1].Item1 is NothingToken or EmptyParmToken)
+                                {
+                                    output.Append(',');
+                                }
+
                                 break;
 
                             // Any passed values
@@ -236,6 +248,12 @@ namespace UELib.Core
                                        && !linkedFunction.FunctionFlags.HasFlag(FunctionFlag.Private);
                         if ((isSuper || Function.Name == Decompiler._Container.Name) && !Decompiler._IsWithinClassContext && !isOtherObject)
                         {
+                            string? superName = Decompiler.FindSuperName(Function);
+                            if (superName != null)
+                            {
+                                return FinishCall($"{superName}.{DecompileCall(Function.Name)}");
+                            }
+
                             output = "super";
 
                             // Check if the super call is within the super class of this functions outer(class)
@@ -268,6 +286,11 @@ namespace UELib.Core
                         output += DecompileCall(Function.Name);
                     }
 
+                    return FinishCall(output);
+                }
+
+                private string FinishCall(string output)
+                {
                     Decompiler._CanAddSemicolon = true;
                     return output;
                 }
@@ -379,6 +402,18 @@ namespace UELib.Core
                     string output;
                     switch (NativeItem.Type)
                     {
+                        // UT99 v469 has dynamic arrays, but these functions aren't declared anywhere.
+                        case FunctionType.Function when Package.Version < 100 && NativeItem is { Function: null, ByteToken: >= 640 and <= 642 }:
+                            string array = DecompileUnaryOperand(NextToken());
+                            string arguments = DecompileParms();
+                            output = NativeItem.ByteToken switch
+                            {
+                                640 => arguments.Length > 0 ? $"{array}.Length = {arguments}" : $"{array}.Length",
+                                641 => $"{array}.Insert({arguments})",
+                                _ => $"{array}.Remove({arguments})"
+                            };
+                            break;
+
                         case FunctionType.Function:
                             output = DecompileCall(NativeItem.Name);
                             break;

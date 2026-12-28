@@ -127,6 +127,7 @@ namespace UELib.Core
                 _Statements.Clear();
                 _EnumConstants.Clear();
                 _ImplicitCasts.Clear();
+                _RequiredTypes.Clear();
                 _HasResolvedEnums = false;
                 ScriptPosition = 0;
                 try
@@ -423,7 +424,8 @@ namespace UELib.Core
                     for (var i = 0; i < _Labels.Count; ++i)
                     {
                         // No duplicates, caused by having multiple goto's with the same destination
-                        int index = _TempLabels.FindIndex(p => p.entry.Position == _Labels[i].Position);
+                        int index = _TempLabels.FindIndex(p => p.entry.Position == _Labels[i].Position
+                                                               && (p.entry.Name == _Labels[i].Name || IsJumpLabel(p.entry) && IsJumpLabel(_Labels[i])));
                         if (index == -1)
                         {
                             _TempLabels.Add((_Labels[i], 1));
@@ -587,18 +589,20 @@ namespace UELib.Core
                                 tokenOutput = newToken.Decompile();
 
                                 // These are written along with the condition, e.g. `for(i = 0; i < 10; ++i)`
-                                var forLoop = _Loops.Find(loop => loop.Init == newToken || loop.Step == newToken);
+                                var statementToken = SkipLineNumbers(newToken);
+                                var forLoop = _Loops.Find(loop => loop.Init == statementToken || loop.Step == statementToken);
                                 if (forLoop != null)
                                 {
-                                    if (forLoop.Init == newToken) forLoop.InitOutput = tokenOutput;
+                                    if (forLoop.Init == statementToken) forLoop.InitOutput = tokenOutput;
                                     tokenOutput = string.Empty;
                                     _CanAddSemicolon = false;
                                 }
 
-                                if (CurrentTokenIndex + 1 < DeserializedTokens.Count &&
-                                    PeekToken is EndOfScriptToken)
+                                // UE1 and Unreal 2 have nothing after the last 'return'
+                                if (CurrentTokenIndex + 1 >= DeserializedTokens.Count
+                                    || PeekToken is EndOfScriptToken)
                                 {
-                                    var firstToken = newToken is DebugInfoToken ? lastStatementToken : newToken;
+                                    var firstToken = newToken is DebugInfoToken ? lastStatementToken : statementToken;
                                     if (firstToken is ReturnToken)
                                     {
                                         var lastToken = newToken is DebugInfoToken ? PreviousToken : CurrentToken;
@@ -844,22 +848,28 @@ namespace UELib.Core
                 return output;
             }
 
+            private static bool IsJumpLabel(ULabelEntry label) =>
+                label.Name.StartsWith("J0x", StringComparison.Ordinal);
+
             private string DecompileLabelForToken(Token token, bool appendNewline)
             {
                 var output = new StringBuilder();
-                int labelIndex = _TempLabels.FindIndex((l) => l.entry.Position == token.Position);
-                if (labelIndex == -1) return string.Empty;
+                // A state can have more than one label in the same spot
+                int labelIndex;
+                while ((labelIndex = _TempLabels.FindIndex((l) => l.entry.Position == token.Position)) != -1)
+                {
+                    var labelEntry = _TempLabels[labelIndex].entry;
+                    bool isStateLabel = !IsJumpLabel(labelEntry);
+                    string statementOutput = isStateLabel
+                        ? $"{labelEntry.Name}:"
+                        : $"{UDecompilingState.Tabs}{labelEntry.Name}:";
+                    if (appendNewline || output.Length > 0) output.Append("\r\n");
 
-                var labelEntry = _TempLabels[labelIndex].entry;
-                bool isStateLabel = !labelEntry.Name.StartsWith("J0x", StringComparison.Ordinal);
-                string statementOutput = isStateLabel
-                    ? $"{labelEntry.Name}:\r\n"
-                    : $"{UDecompilingState.Tabs}{labelEntry.Name}:";
-                if (appendNewline) output.Append("\r\n");
+                    output.Append(statementOutput);
 
-                output.Append(statementOutput);
+                    _TempLabels.RemoveAt(labelIndex);
+                }
 
-                _TempLabels.RemoveAt(labelIndex);
                 return output.ToString();
             }
 
@@ -925,6 +935,12 @@ namespace UELib.Core
                         if (nestEnd.HasElseNest != null)
                         {
                             output += $"\r\n{UDecompilingState.Tabs}else{UnrealConfig.PrintBeginBracket()}";
+                            if (nestEnd.HasElseNest.CodeOffset == nestEnd.Position)
+                            {
+                                output += UnrealConfig.PrintEndBracket();
+                                continue;
+                            }
+
                             UDecompilingState.AddTab();
                             var begin = new NestManager.NestBegin
                             {

@@ -23,6 +23,14 @@ namespace UELib.Core
         {
             string code = FormatCode();
             var body = $"{FormatHeader()}{code}{DecompileMeta()}";
+            // It still replaces the function of the parent class
+            if (string.IsNullOrEmpty(code)
+                && FunctionFlags.HasFlag(FunctionFlag.Defined)
+                && !FunctionFlags.HasFlag(FunctionFlag.Native))
+            {
+                return $"{FormatHeader()}{UnrealConfig.PrintBeginBracket()}{UnrealConfig.PrintEndBracket()}{DecompileMeta()}";
+            }
+
             // Write a declaration only if code is empty.
             return string.IsNullOrEmpty(code)
                 ? $"{body};"

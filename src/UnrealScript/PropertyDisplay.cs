@@ -84,10 +84,51 @@ namespace UELib.UnrealScript
             return input.ToString("D", CultureInfo.InvariantCulture);
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        /// <summary>
+        /// Writes the shortest number that is still exactly the same float when it's compiled again.
+        /// </summary>
         public static string FormatLiteral(float input)
         {
-            return input.ToString("F7", CultureInfo.InvariantCulture);
+            if (float.IsNaN(input) || float.IsInfinity(input))
+            {
+                return input.ToString(CultureInfo.InvariantCulture);
+            }
+
+            if (input == 0)
+            {
+                return float.IsNegativeInfinity(1 / input) ? "-0.0" : "0.0";
+            }
+
+            string number = input.ToString("R", CultureInfo.InvariantCulture);
+            int exponentIndex = number.IndexOf('E');
+            if (exponentIndex != -1)
+            {
+                number = ExpandExponent(
+                    number.Substring(0, exponentIndex),
+                    int.Parse(number.Substring(exponentIndex + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture)
+                );
+            }
+
+            return number.IndexOf('.') == -1 ? number + ".0" : number;
+        }
+
+        // The script compiler doesn't know numbers like 1E-05
+        private static string ExpandExponent(string number, int exponent)
+        {
+            string sign = number[0] == '-' ? "-" : string.Empty;
+            number = number.Substring(sign.Length);
+
+            int point = number.IndexOf('.');
+            string digits = number.Replace(".", string.Empty);
+            int position = (point == -1 ? number.Length : point) + exponent;
+            if (position <= 0)
+            {
+                return $"{sign}0.{new string('0', -position)}{digits}";
+            }
+
+            return position >= digits.Length
+                ? sign + digits.PadRight(position, '0')
+                : $"{sign}{digits.Substring(0, position)}.{digits.Substring(position)}";
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

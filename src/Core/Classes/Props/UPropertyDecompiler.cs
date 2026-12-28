@@ -53,9 +53,40 @@ namespace UELib.Core
                                    .EnumerateSuper(@class)
                                    .Any(super => string.Equals(super.Name, typeClass.Name, StringComparison.OrdinalIgnoreCase));
 
-            return isInherited
+            return isInherited && !IsTypeNameTaken(type)
                 ? type.GetFriendlyType()
                 : $"{typeClass.Name}.{type.GetFriendlyType()}";
+        }
+
+        /// <summary>
+        /// Whether the compiler finds something else first when it looks for the type by its name.
+        /// e.g. 'var Color Color, OtherColor;', the second one only works as 'var Object.Color OtherColor;' on its own line.
+        /// </summary>
+        private bool IsTypeNameTaken(UField type)
+        {
+            for (var scope = Outer; scope is not null; scope = scope.Outer)
+            {
+                if (scope is not UStruct @struct)
+                {
+                    continue;
+                }
+
+                var supers = @struct is UFunction
+                    ? new[] { @struct }
+                    : @struct.EnumerateSuper(@struct);
+                foreach (var super in supers)
+                {
+                    var field = super
+                        .EnumerateFields()
+                        .FirstOrDefault(field => field != this && string.Equals(field.Name, type.Name, StringComparison.OrdinalIgnoreCase));
+                    if (field != null)
+                    {
+                        return field is UProperty or UFunction or UConst;
+                    }
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -439,6 +470,14 @@ namespace UELib.Core
                 }
                 else // Not Automated
                 {
+                    // The UE2 compiler adds 'export editinline' to a variable if its class is 'instanced'.
+                    // It'd also copy the object if we wrote that down, and then the variable has the 'CtorLink' flag.
+                    bool isAutoInstanced = Package.ImportLinker != null
+                                           && Package.Version >= 100
+                                           && HasPropertyFlag(PropertyFlag.ExportObject)
+                                           && (PropertyFlags & (ulong)PropertyFlagsLO.EditInline) != 0
+                                           && !HasPropertyFlag(PropertyFlag.CtorLink);
+
                     if (HasPropertyFlag(PropertyFlag.NoExport)
 #if DNF
                         // 0x00800000 is CPF_Comment in DNF
@@ -451,7 +490,7 @@ namespace UELib.Core
                     }
                     else if (HasPropertyFlag(PropertyFlag.ExportObject))
                     {
-                        if (!HasPropertyFlag(PropertyFlag.DuplicateTransient))
+                        if (!HasPropertyFlag(PropertyFlag.DuplicateTransient) && !isAutoInstanced)
                         {
                             output += "export ";
                         }
@@ -484,7 +523,7 @@ namespace UELib.Core
                             copyFlags &= ~editInlineNotify;
                             output += "editinlinenotify ";
                         }
-                        else if (!HasPropertyFlag(PropertyFlag.DuplicateTransient))
+                        else if (!HasPropertyFlag(PropertyFlag.DuplicateTransient) && !isAutoInstanced)
                         {
                             output += "editinline ";
                         }

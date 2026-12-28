@@ -2,13 +2,27 @@
 
 ## linked-packages (yoyobatty fork)
 
-* Added `UnrealImportLinker`. Set `package.ImportLinker` before `InitializePackage` and it opens the other packages of the game, to find the real classes, structs, enums and functions behind the imports. Tested with UE2 packages.
+* Added `UnrealImportLinker`. Set `package.ImportLinker` before `InitializePackage` and it opens the other packages of the game, to find the real classes, structs, enums and functions behind the imports. Mostly tested with UE2 packages.
 * Arrays and inline objects from a parent class in another package are decompiled in the default properties.
 * Native functions get their name from the packages when the .NTL file doesn't have them.
 * Bytes that are enums are written with the name of the enum tag.
 * `for`, `while`, `do until`, `continue`, `break` and `else if` instead of gotos.
+* Only writes the casts that the compiler doesn't add by itself, and enum names in function calls, returns and assignments.
+* `ignores` lists the events that a state ignores in UE1 and UE2 packages.
+* Floats are written with as many digits as they need, `F7` lost some.
+* Inline objects are written like in the source: `Begin Object Class=GUIImage Name=MyImage`
+* Fixed wrong labels, `goto` in a switch, empty `else` blocks and skipped arguments at the end of a call.
+* Fixed structs that UnrealGame and XInterface (UT2004) have saved with a wrong size.
+* Fixed UT2004 classes with `parseconfig` turning into an `interface`.
+* UT99: `.Length`, `.Insert` and `.Remove` of the dynamic arrays from the 469 patch.
 * Fixed missing parentheses, e.g. `A - (B - C)` and `A && (B || C)`
 * Fixed missing `static` and wrong `super` calls.
+* Fixed `replication` blocks that came out in another order.
+* Compressed packages (LZO and zlib) get unpacked when they load, see `UnrealPackageDecompressor`. The chunk table was also read in the wrong order.
+* UE3: fixed struct arrays in the default properties, and the properties of components that don't have "Component" in their name.
+* Unreal II: loops are no longer gotos, and no more double `return`.
+* Added support for Unreal packages from the 227 patch.
+* UT99: enum names in comparisons, e.g. `Role == ROLE_Authority`
 * Position comments such as `// End:0x44` are off by default, see `UnrealConfig.ShowDecompilerNotes`
 
 ## [1.13.0](https://github.com/EliotVU/Unreal-Library/releases/tag/1.13.0)

@@ -319,6 +319,8 @@ namespace UELib.Core
         public bool Deserialize()
         {
             _TagPosition = _Buffer.Position;
+            // The last one may have been a struct
+            _TypeData = default;
             if (DeserializeNextTag())
             {
                 return false;
@@ -332,10 +334,48 @@ namespace UELib.Core
 
             // Skip past the actual property value.
             _PropertyValuePosition = _Buffer.Position;
-            _Buffer.Position = _PropertyValuePosition + Size;
+            _Buffer.Position = FindStructEnd() ?? _PropertyValuePosition + Size;
             _Buffer.ConformRecordPosition();
 
             return true;
+        }
+
+        /// <summary>
+        /// Finds where a struct really ends.
+        /// Some UT2004 packages (e.g. UnrealGame and XInterface) have structs saved with a wrong size,
+        /// the engine doesn't notice because it never looks at the size of a struct.
+        /// </summary>
+        private long? FindStructEnd()
+        {
+            if (Type != PropertyType.StructProperty
+                || _Container.Package.ImportLinker == null
+                || _Buffer.Version >= (uint)PackageObjectLegacyVersion.UE3
+                || !UStructProperty.PropertyValueSerializer.CanSerializeStructUsingTags(_Buffer))
+            {
+                return null;
+            }
+
+            Enum.TryParse(_TypeData.StructName, out UStructProperty.PropertyValueSerializer.BinaryStructType binaryStructType);
+            if (UStructProperty.PropertyValueSerializer.IsStructImmutable(_Buffer, null, binaryStructType))
+            {
+                return null;
+            }
+
+            try
+            {
+                var tag = new UDefaultProperty(_Container, _Outer) { _RecordingEnabled = false };
+                while (tag.Deserialize())
+                {
+                }
+
+                return _Buffer.Position;
+            }
+            catch (Exception exception)
+            {
+                LibServices.LogService.SilentException(exception);
+
+                return null;
+            }
         }
 
         /// <returns>True if this is the last tag.</returns>
@@ -1059,6 +1099,8 @@ namespace UELib.Core
                                     LegacyDeserializeDefaultPropertyValue(arrayType, deserializeFlags);
                                 if ((_TempFlags & ReplaceNameMarker) != 0)
                                 {
+                                    // An inlined object already comes with its tabs
+                                    elementValue = elementValue.TrimStart('\t', ' ');
                                     propertyValue += elementValue.Replace("%ARRAYNAME%", $"{Name}{elementAccessText}");
                                     _TempFlags = 0x00;
                                 }

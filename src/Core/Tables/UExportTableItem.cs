@@ -189,6 +189,10 @@ namespace UELib
             else
             {
                 stream.Write((uint)ObjectFlags);
+                if (HasUnreal227Archetype(stream))
+                {
+                    stream.Write((int)_ArchetypeIndex);
+                }
             }
 
         streamSerialSize:
@@ -335,6 +339,12 @@ namespace UELib
         /// For UE4 see: <seealso cref="UELib.Branch.UE4.PackageSerializerUE4.Serialize(IUnrealStream, UExportTableItem)"/>
         /// </summary>
         /// <param name="stream">The input stream</param>
+        /// <summary>
+        /// The 227 patch of Unreal saves which object another one was copied from, but only if it has this flag.
+        /// </summary>
+        private bool HasUnreal227Archetype(IUnrealStream stream) =>
+            stream.Version == 69 && stream.LicenseeVersion == 227 && (ObjectFlags & 0x100) != 0;
+
         public void Deserialize(IUnrealStream stream)
         {
             stream.Read(out _ClassIndex);
@@ -394,6 +404,10 @@ namespace UELib
             else
             {
                 ObjectFlags = stream.ReadUInt32();
+                if (HasUnreal227Archetype(stream))
+                {
+                    _ArchetypeIndex = stream.ReadInt32();
+                }
             }
 
         streamSerialSize:

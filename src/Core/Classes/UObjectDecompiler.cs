@@ -44,10 +44,16 @@ namespace UELib.Core
                 output += $"{UDecompilingState.Tabs}// Archetype: {PropertyDisplay.FormatLiteral(Archetype)}\r\n";
             }
 
+            // The same way as in the source of the games. Changes to an inherited object have no class.
+            bool isLinked = Package.ImportLinker != null;
+            string end = isLinked ? "End Object" : "end object";
+
             output += UDecompilingState.Tabs;
-            output += $"begin object name=\"{Name}\"";
+            output += isLinked
+                ? $"Begin Object {(Archetype == null && Class != null ? $"Class={Class.Name} " : string.Empty)}Name={Name}"
+                : $"begin object name=\"{Name}\"";
             // If null then we have a new sub-object (not an override)
-            if (Archetype == null)
+            if (Archetype == null && !isLinked)
             {
                 Debug.Assert(Class != null);
                 // ! UE2 compiler does not properly parse a typed reference path, so instead output the qualified identifier loosely.
@@ -66,7 +72,7 @@ namespace UELib.Core
             }
 
             return $"{output}" +
-                   $"{UDecompilingState.Tabs}end object";
+                   $"{UDecompilingState.Tabs}{end}";
         }
 
         public virtual string FormatHeader()

@@ -23,6 +23,7 @@ namespace UELib
         private readonly List<UnrealPackage> _OpenedPackages = new();
         private readonly Dictionary<UObject, UObject> _LinkedObjects = new();
         private readonly Dictionary<UStruct, Dictionary<string, UFunction>> _Functions = new();
+        private readonly Dictionary<UStruct, List<UFunction>> _Operators = new();
 
         private Dictionary<ushort, NativeTableItem>? _Natives;
         private Queue<string>? _PendingNativePackages;
@@ -170,6 +171,23 @@ namespace UELib
             return functions;
         }
 
+        /// <summary>
+        /// The operators that a class declares itself.
+        /// </summary>
+        internal List<UFunction> GetOperators(UStruct type)
+        {
+            if (!_Operators.TryGetValue(type, out var operators))
+            {
+                operators = type
+                    .EnumerateFields<UFunction>()
+                    .Where(function => function.IsOperator())
+                    .ToList();
+                _Operators.Add(type, operators);
+            }
+
+            return operators;
+        }
+
         private static bool IsNamed(UnrealPackage package, string packageName) =>
             string.Equals(package.PackageName, packageName, StringComparison.OrdinalIgnoreCase);
 
@@ -186,7 +204,8 @@ namespace UELib
             _Packages.Add(packageName, null);
 
             string? path = Directories
-                .Select(directory => Path.Combine(directory, packageName + ".u"))
+                .SelectMany(directory => new[] { ".u", ".upk", Path.GetExtension(_Root.FullPackageName) }
+                    .Select(extension => Path.Combine(directory, packageName + extension)))
                 .FirstOrDefault(File.Exists);
             if (path == null)
             {

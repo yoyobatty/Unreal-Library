@@ -51,6 +51,15 @@ namespace UELib.Core
                 return "@NULL";
             }
 
+            // The older compilers copy these from the array
+            if (Package.ImportLinker != null)
+            {
+                // '>>' would be an operator
+                return InnerProperty.IsClassType("ClassProperty")
+                    ? $" {InnerProperty.GetFriendlyType()} "
+                    : InnerProperty.GetFriendlyType();
+            }
+
             return InnerProperty.IsClassType("ClassProperty") || InnerProperty.IsClassType("DelegateProperty")
                 ? $" {InnerProperty.FormatFlags()}{InnerProperty.GetFriendlyType()} "
                 : (InnerProperty.FormatFlags() + InnerProperty.GetFriendlyType());

@@ -3040,6 +3040,34 @@ namespace UELib
             Deserialize(Stream);
         }
 
+        private bool TryDecompress(IUnrealStream stream)
+        {
+            // The offsets of other games may be about something else.
+            if (stream is not UPackageStream packageStream || packageStream.Decoder != null || packageStream.BigEndianCode)
+            {
+                return false;
+            }
+
+            try
+            {
+                byte[]? data = UnrealPackageDecompressor.Decompress(
+                    stream, Summary.CompressedChunks, (CompressionFlags)Summary.CompressionFlags);
+                if (data == null)
+                {
+                    return false;
+                }
+
+                packageStream.SetDecompressedData(data);
+                return true;
+            }
+            catch (Exception exception)
+            {
+                LibServices.LogService.SilentException(new UnrealException("Couldn't decompress the package", exception));
+
+                return false;
+            }
+        }
+
         /// <summary>
         /// Deserializes the package header from the input stream.
         /// </summary>
@@ -3068,7 +3096,7 @@ namespace UELib
             if (Summary.CompressedChunks != null &&
                 Summary.CompressedChunks.Any())
             {
-                if (Summary.CompressionFlags != 0)
+                if (Summary.CompressionFlags != 0 && !TryDecompress(stream))
                 {
                     return;
                 }

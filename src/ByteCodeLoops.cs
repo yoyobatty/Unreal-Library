@@ -42,13 +42,36 @@ namespace UELib.Core
 
             private Loop? FindLoop(Token condition) => _Loops.Find(loop => loop.Condition == condition);
 
+            /// Unreal 2 has a line number in front of almost everything.
+            private Token SkipLineNumbers(Token token)
+            {
+                if (token is not LineNumberToken)
+                {
+                    return token;
+                }
+
+                int index = DeserializedTokens.IndexOf(token);
+                while (index + 1 < DeserializedTokens.Count && DeserializedTokens[index] is LineNumberToken) ++index;
+
+                return DeserializedTokens[index];
+            }
+
+            /// The position that a jump to this statement has.
+            private int GetStatementPosition(Token token)
+            {
+                int index = DeserializedTokens.IndexOf(token);
+                while (index > 0 && DeserializedTokens[index - 1] is LineNumberToken) --index;
+
+                return DeserializedTokens[index].Position;
+            }
+
             private void InitLoops()
             {
                 _Loops.Clear();
 
                 var statements = _Statements
                     .Where(i => !(DeserializedTokens[i] is DebugInfoToken))
-                    .Select(i => DeserializedTokens[i])
+                    .Select(i => SkipLineNumbers(DeserializedTokens[i]))
                     .ToList();
                 var jumps = DeserializedTokens.OfType<JumpToken>().ToList();
 
@@ -82,7 +105,7 @@ namespace UELib.Core
 
             private Loop? FindDoUntil(JumpIfNotToken condition, int index, List<Token> statements)
             {
-                if (!statements.Take(index).Any(s => s.Position == condition.CodeOffset))
+                if (!statements.Take(index).Any(s => GetStatementPosition(s) == condition.CodeOffset))
                 {
                     return null;
                 }
@@ -92,14 +115,14 @@ namespace UELib.Core
                     Condition = condition,
                     Start = condition.CodeOffset,
                     End = condition.Position + condition.Size,
-                    Continue = condition.Position,
+                    Continue = GetStatementPosition(condition),
                     IsDoUntil = true
                 };
             }
 
             private Loop? FindForOrWhile(JumpIfNotToken condition, int index, List<Token> statements, List<JumpToken> jumps)
             {
-                int start = condition.Position;
+                int start = GetStatementPosition(condition);
                 int endIndex = statements.FindIndex(index, s => s.Position >= condition.CodeOffset);
                 if (endIndex == -1) endIndex = statements.Count;
 
@@ -117,19 +140,19 @@ namespace UELib.Core
                     Condition = condition,
                     Start = start,
                     End = condition.CodeOffset,
-                    Continue = back.Position,
+                    Continue = GetStatementPosition(back),
                     Back = (JumpToken)back
                 };
 
                 // Nothing else may jump to the start or the end of the body, or it wouldn't be a 'for'.
                 if (index > 0 && endIndex - 2 > index
-                    && !jumps.Any(j => j != back && (j.CodeOffset == start || j.CodeOffset == back.Position))
+                    && !jumps.Any(j => j != back && (j.CodeOffset == start || j.CodeOffset == loop.Continue))
                     && !_Labels.Any(l => l.Position == start && !l.Name.StartsWith("J0x", StringComparison.Ordinal))
                     && IsLoopCounter(statements[index - 1], statements[endIndex - 2]))
                 {
                     loop.Init = statements[index - 1];
                     loop.Step = statements[endIndex - 2];
-                    loop.Continue = loop.Step.Position;
+                    loop.Continue = GetStatementPosition(loop.Step);
                 }
 
                 return loop;
@@ -291,13 +314,8 @@ namespace UELib.Core
                         continue;
                     }
 
-                    var breaks = DeserializedTokens
-                        .Where(t => t.GetType() == typeof(JumpToken)
-                                    && t.Position > begin && t.Position < defaultToken.Position
-                                    && ((JumpToken)t).CodeOffset > defaultToken.Position)
-                        .Select(t => (int)((JumpToken)t).CodeOffset)
-                        .ToList();
-                    if (breaks.Count == 0 || jump.Position >= breaks.Min())
+                    int end = FindBreakOffset(begin, defaultToken);
+                    if (jump.Position >= end)
                     {
                         continue;
                     }
@@ -307,11 +325,37 @@ namespace UELib.Core
                                         || DeserializedTokens.Any(t => t is IteratorToken or DynamicArrayIteratorToken
                                                                        && t.Position > begin && t.Position < jump.Position
                                                                        && ((JumpToken)t).CodeOffset > jump.Position);
-                    return isWithinLoop ? -1 : breaks.Min();
+                    return isWithinLoop ? -1 : end;
                 }
 
                 return -1;
             }
+
+            /// <returns>-1 if nothing breaks out of the switch.</returns>
+            private int FindBreakOffset(int begin, Token defaultToken)
+            {
+                var jumps = DeserializedTokens
+                    .OfType<JumpToken>()
+                    .Where(t => t.GetType() == typeof(JumpToken)
+                                && t.Position > begin && t.Position < defaultToken.Position
+                                && t.CodeOffset > defaultToken.Position)
+                    .ToList();
+                if (jumps.Count == 0)
+                {
+                    return -1;
+                }
+
+                // A 'goto' can go to a label in the default, but almost every case ends with a 'break'.
+                var lastJumps = jumps
+                    .Where(t => TokenAt((ushort)(t.Position + t.Size)) is CaseToken && !IsLoopJump(t))
+                    .ToList();
+
+                return (lastJumps.Count > 0 ? lastJumps : jumps).Min(t => t.CodeOffset);
+            }
+
+            private bool IsLoopJump(JumpToken jump) =>
+                TokenAt(jump.CodeOffset) is IteratorNextToken or IteratorPopToken
+                || _Loops.Any(l => l.Contains(jump.Position) && (jump.CodeOffset == l.Continue || jump.CodeOffset == l.End));
 
             /// <summary>
             /// Whether nothing comes between the 'default' and the end of the switch.
@@ -337,16 +381,12 @@ namespace UELib.Core
                     }
                 }
 
-                return switches.Count > 0
-                       && DeserializedTokens.Any(t => t.GetType() == typeof(JumpToken)
-                                                      && t.Position > switches.Peek().Position
-                                                      && t.Position < defaultToken.Position
-                                                      && ((JumpToken)t).CodeOffset == end);
+                return switches.Count > 0 && FindBreakOffset(switches.Peek().Position, defaultToken) == end;
             }
 
             private void RemoveLabelReference(int position)
             {
-                int i = _TempLabels.FindIndex(p => p.entry.Position == position);
+                int i = _TempLabels.FindIndex(p => p.entry.Position == position && IsJumpLabel(p.entry));
                 if (i == -1)
                 {
                     return;

@@ -77,6 +77,16 @@ namespace UELib.Core
                     string context = DecompileNext();
                     Decompiler._IsWithinClassContext = IsClassContext;
                     string member = DecompileNext();
+                    // The compiler looks in the outer by itself, e.g. A.Test() instead of A.Outer.Test()
+                    if (Package.ImportLinker != null
+                        && Children.Count > 1
+                        && Children[1] is ContextToken { Children: { Count: > 1 } outer }
+                        && outer[0] is InstanceVariableToken { Object: { } outerProperty } && outerProperty.Name == "Outer"
+                        && member.StartsWith("Outer."))
+                    {
+                        member = member.Substring("Outer.".Length);
+                    }
+
                     Decompiler._IsWithinClassContext = false;
                     if (Package.ImportLinker != null
                         && Children.Count > 1

@@ -16,14 +16,13 @@ namespace UELib.Core
             /// </summary>
             private readonly Dictionary<Token, UEnum> _EnumConstants = new();
 
-            private readonly HashSet<Token> _ImplicitCasts = new();
             private bool _HasResolvedEnums;
 
-            private string? GetEnumTag(ByteConstToken token)
+            private string? GetEnumTag(Token token, int value)
             {
                 ResolveEnums();
-                return _EnumConstants.TryGetValue(token, out var @enum) && token.Value < @enum.Names.Count
-                    ? (string)@enum.Names[token.Value]
+                return _EnumConstants.TryGetValue(token, out var @enum) && value >= 0 && value < @enum.Names.Count
+                    ? (string)@enum.Names[value]
                     : null;
             }
 
@@ -39,10 +38,18 @@ namespace UELib.Core
             private string FormatEnumCast(Token token, string output)
             {
                 ResolveEnums();
-                return token is not (ByteConstToken or PrimitiveCastToken) && _EnumConstants.TryGetValue(token, out var @enum)
+                return token is not (ByteConstToken or PrimitiveCastToken) && !IsFoldedEnum(token) && _EnumConstants.TryGetValue(token, out var @enum)
                     ? $"{@enum.Name}({output})"
                     : output;
             }
+
+            /// <summary>
+            /// The UE1 compiler turns an enum into an int right away, e.g. NetMode != NM_Standalone has a 0.
+            /// </summary>
+            private bool IsFoldedEnum(Token token) =>
+                _Package.Version < 100 && token is (IntZeroToken or IntOneToken or IntConstByteToken or IntConstToken);
+
+            private static bool IsComparison(string? name) => name is "==" or "!=" or "<" or ">" or "<=" or ">=";
 
             /// <summary>
             /// Finds the name for a constant that is read from another class, e.g. Stats.MaxKills.
@@ -93,18 +100,31 @@ namespace UELib.Core
 
                         case CaseToken when switches.Count > 0:
                             SetEnum(token.Children.FirstOrDefault(), switches.Peek());
+                            SetRequired(token.Children.FirstOrDefault(), true);
                             break;
 
                         case LetToken when token.Children.Count > 1:
                             SetOperand(token.Children[1], FindEnum(token.Children[0], null));
+                            SetRequired(token.Children[1],
+                                token.Children[0] is DynamicArrayLengthToken || FindProperty(token.Children[0], null) != null);
                             break;
 
                         case ReturnToken when token.Children.Count > 0:
                             SetOperand(token.Children[0], FindEnum((_Container as UFunction)?.ReturnProperty));
+                            SetRequired(token.Children[0], true);
                             break;
 
                         case ArrayElementToken when token.Children.Count > 0:
                             SetOperand(token.Children[0], null);
+                            SetRequired(token.Children[0], true);
+                            break;
+
+                        case DynamicArrayInsertToken or DynamicArrayRemoveToken:
+                            foreach (var argument in token.Children.Skip(1))
+                            {
+                                SetRequired(argument, true);
+                            }
+
                             break;
 
                         // The called function is in the class of the first expression
@@ -117,7 +137,38 @@ namespace UELib.Core
                             break;
                     }
                 }
+
+                // Now that all of the casts are known
+                foreach (var (token, type) in _RequiredTypes)
+                {
+                    RestoreExplicitCast(token, type);
+                }
             }
+
+            private readonly List<(Token token, string? type)> _RequiredTypes = new();
+
+            private void SetRequired(Token? token, bool isKnownType, UProperty? property = null)
+            {
+                if (token == null)
+                {
+                    return;
+                }
+
+                ResolveRequiredCast(token, isKnownType, property?.PropertyFlags.HasFlag(PropertyFlag.CoerceParm) == true);
+                string? type = property != null
+                    ? GetTypeName(property)
+                    : FindTypeName(token);
+                _RequiredTypes.Add((token, type));
+            }
+
+            /// <summary>
+            /// The type of an expression, as far as it has one that a number can be.
+            /// </summary>
+            private string? FindTypeName(Token token) => token switch
+            {
+                PrimitiveCastToken cast => GetCastResult(cast.CastOpCode),
+                _ => FindProperty(token, null) is { } property ? GetTypeName(property) : null
+            };
 
             private void ResolveCall(FunctionToken call, UStruct? context)
             {
@@ -130,11 +181,19 @@ namespace UELib.Core
                 {
                     // e.g. Role == ROLE_Authority
                     var leftEnum = arguments.Count > 2 ? FindEnum(arguments[0], null) : null;
+                    string? name = (call as NativeFunctionToken)?.NativeItem.Name ?? function?.FriendlyName;
                     for (var i = 0; i < arguments.Count; ++i)
                     {
-                        SetOperand(arguments[i], i == 1 ? leftEnum : null);
+                        if (i == 1 && leftEnum != null && IsComparison(name) && IsFoldedEnum(arguments[i]))
+                        {
+                            SetEnum(arguments[i], leftEnum);
+                            continue;
+                        }
+
+                        SetOperand(arguments[i], i == 1 ? leftEnum : null, true);
                     }
 
+                    ResolveOperatorCasts(call, function);
                     return;
                 }
 
@@ -144,31 +203,24 @@ namespace UELib.Core
                     .ToList();
                 for (var i = 0; i < arguments.Count; ++i)
                 {
-                    SetOperand(arguments[i], i < parameters?.Count ? FindEnum(parameters[i]) : null);
+                    var parameter = i < parameters?.Count ? parameters[i] : null;
+                    SetOperand(arguments[i], FindEnum(parameter));
+                    SetRequired(arguments[i], parameter != null, parameter);
                 }
             }
 
-            private void SetOperand(Token token, UEnum? @enum)
+            private void SetOperand(Token token, UEnum? @enum, bool isCompared = false)
             {
-                // The compiler puts this cast back by itself
                 if (token is PrimitiveCastToken { CastOpCode: CastToken.ByteToInt } && token.Children.Count > 0)
                 {
-                    bool isOperator = token.Children[0] switch
-                    {
-                        NativeFunctionToken native => native.NativeItem.Type != FunctionType.Function,
-                        FinalFunctionToken final => final.Function.IsOperator(),
-                        _ => false
-                    };
-
-                    if (!isOperator)
-                    {
-                        _ImplicitCasts.Add(token);
-                    }
-
                     token = token.Children[0];
                 }
 
-                SetEnum(token, @enum);
+                // Any two enums can be compared
+                if (!isCompared || token is ByteConstToken or PrimitiveCastToken or ConditionalToken)
+                {
+                    SetEnum(token, @enum);
+                }
             }
 
             private void SetEnum(Token? token, UEnum? @enum)
@@ -189,6 +241,7 @@ namespace UELib.Core
                         break;
 
                     case ByteConstToken:
+                    case var _ when IsFoldedEnum(token):
                         _EnumConstants[token] = @enum;
                         break;
 
@@ -203,7 +256,7 @@ namespace UELib.Core
                     // Neither does a plain byte, or a different enum
                     default:
                         if (FindProperty(token, null) is UByteProperty property
-                            && !string.Equals(property.Enum?.Name, @enum.Name, StringComparison.OrdinalIgnoreCase))
+                            && !IsSameEnum(property.Enum, @enum))
                         {
                             _EnumConstants[token] = @enum;
                         }
@@ -211,6 +264,14 @@ namespace UELib.Core
                         break;
                 }
             }
+
+            // Actor and Material both have an ESurfaceTypes
+            private static bool IsSameEnum(UEnum? a, UEnum b) =>
+                a != null && IsSameName(a, b) && IsSameName(a.Outer, b.Outer);
+
+            // As text, because a UName is only equal to one from the same package
+            private static bool IsSameName(UObject? a, UObject? b) =>
+                string.Equals(a?.Name, b?.Name, StringComparison.OrdinalIgnoreCase);
 
             private static UEnum? FindEnum(UProperty? property)
             {
@@ -325,6 +386,64 @@ namespace UELib.Core
                 }
 
                 return context != null ? FindFunction(context, name) : null;
+            }
+
+            /// <summary>
+            /// Finds out how to call a function of a super class or state, the same way as the UE2 compiler looks it up.
+            /// </summary>
+            /// <returns>"super", "super(ClassName)" or null if it isn't either of those.</returns>
+            private string? FindSuperName(UFunction function)
+            {
+                if (_Package.ImportLinker == null)
+                {
+                    return null;
+                }
+
+                function = function.Linked()!;
+                string name = function.Name;
+
+                // A function has no super to look in, so 'super' begins with the state or class that the function is in.
+                var scope = _Container is UFunction ? _Container.Outer as UStruct : _Container;
+                var state = scope is UState and not UClass ? scope : null;
+                while (scope != null && scope.Super == null)
+                {
+                    scope = scope.Outer as UStruct;
+                }
+
+                if (scope?.Super.Linked() is { } super && FindScopedFunction(super, name) == function)
+                {
+                    return "super";
+                }
+
+                // e.g. super(Pawn), but the state of that class comes first if we are in a state with the same name.
+                for (var type = FindContainerClass(); type != null; type = (UClass?)type.Super.Linked())
+                {
+                    var superState = state != null
+                        ? new UStruct[] { type }
+                            .Concat(type.EnumerateSuper())
+                            .SelectMany(t => t.EnumerateFields<UState>())
+                            .FirstOrDefault(s => IsSameName(s, state))
+                        : null;
+                    if (FindScopedFunction(superState ?? type, name) == function)
+                    {
+                        return $"super({type.Name})";
+                    }
+                }
+
+                return null;
+            }
+
+            private UFunction? FindScopedFunction(UStruct? scope, string name)
+            {
+                for (; scope != null; scope = scope.Outer as UStruct)
+                {
+                    if (FindFunction(scope, name) is { } function)
+                    {
+                        return function;
+                    }
+                }
+
+                return null;
             }
 
             private UFunction? FindFunction(UStruct type, string name)

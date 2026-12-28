@@ -16,7 +16,7 @@ namespace UELib.Core
             {
                 public override string Decompile()
                 {
-                    return "0";
+                    return Decompiler.GetEnumTag(this, 0) ?? "0";
                 }
             }
 
@@ -25,7 +25,7 @@ namespace UELib.Core
             {
                 public override string Decompile()
                 {
-                    return "1";
+                    return Decompiler.GetEnumTag(this, 1) ?? "1";
                 }
             }
 
@@ -78,7 +78,7 @@ namespace UELib.Core
 
                 public override string Decompile()
                 {
-                    return PropertyDisplay.FormatLiteral(Value);
+                    return Decompiler.GetEnumTag(this, Value) ?? PropertyDisplay.FormatLiteral(Value);
                 }
             }
 
@@ -124,7 +124,7 @@ namespace UELib.Core
                 {
                     if (Package.ImportLinker != null)
                     {
-                        return Decompiler.GetEnumTag(this) ?? PropertyDisplay.FormatLiteral(Value);
+                        return Decompiler.GetEnumTag(this, Value) ?? PropertyDisplay.FormatLiteral(Value);
                     }
 
                     if (FieldToken.LastField != null)
@@ -157,7 +157,7 @@ namespace UELib.Core
 
                 public override string Decompile()
                 {
-                    return PropertyDisplay.FormatLiteral(Value);
+                    return Decompiler.GetEnumTag(this, Value) ?? PropertyDisplay.FormatLiteral(Value);
                 }
             }
 

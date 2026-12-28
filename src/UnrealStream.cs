@@ -693,8 +693,45 @@ namespace UELib
         public IBufferDecoder? Decoder { get; set; }
         public IPackageSerializer? Serializer { get; set; }
 
+        private MemoryStream? _DecompressedData;
+
+        /// <summary>
+        /// Whether this reads the decompressed data, which has other offsets than the file.
+        /// </summary>
+        public bool IsDecompressed => _DecompressedData != null;
+
+        internal void SetDecompressedData(byte[] data) => _DecompressedData = new MemoryStream(data, false);
+
+        public override bool CanWrite => _DecompressedData == null && base.CanWrite;
+
+        public override long Length => _DecompressedData?.Length ?? base.Length;
+
+        public override long Position
+        {
+            get => _DecompressedData?.Position ?? base.Position;
+            set
+            {
+                if (_DecompressedData != null)
+                {
+                    _DecompressedData.Position = value;
+                }
+                else
+                {
+                    base.Position = value;
+                }
+            }
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) =>
+            _DecompressedData?.Seek(offset, origin) ?? base.Seek(offset, origin);
+
         public override int Read(byte[] buffer, int index, int count)
         {
+            if (_DecompressedData != null)
+            {
+                return _DecompressedData.Read(buffer, index, count);
+            }
+
             long p = Position;
             int byteCount = base.Read(buffer, index, count);
             Decoder?.DecodeRead(p, buffer, index, count);
@@ -703,6 +740,11 @@ namespace UELib
 
         public override int ReadByte()
         {
+            if (_DecompressedData != null)
+            {
+                return _DecompressedData.ReadByte();
+            }
+
             if (Decoder == null)
             {
                 return base.ReadByte();

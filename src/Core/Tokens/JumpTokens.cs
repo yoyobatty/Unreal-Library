@@ -194,13 +194,14 @@ namespace UELib.Core
                     // Break offset!
                     if (CodeOffset >= Position)
                     {
-                        if (MarkedAsSwitchBreak
+                        // Not a break if we know that the switch ends somewhere else
+                        if (switchEnd == -1 && (MarkedAsSwitchBreak
                             //==================We're inside a Case and at the end of it!
                             || JumpsOutOfSwitch() && Decompiler.IsInNest(NestManager.Nest.NestType.Case) != null
                             //==================We're inside a Default and at the end of it!
                             || (Decompiler.IsInNest(NestManager.Nest.NestType.Default) != null
                                 // A default without a 'break' also ends along with the 'if' that the switch is in
-                                && !(tempLinkedIf != null && IsEndOfIf())))
+                                && !(tempLinkedIf != null && IsEndOfIf()))))
                         {
                             NoJumpLabel();
                             SetEndComment();
@@ -257,8 +258,8 @@ namespace UELib.Core
                             }
                         }
 
-                        // if(condition) goto Label;
-                        if (tempLinkedIf != null && IsOnlyStatementOfIf())
+                        // The label is in the middle of another block, so it can't be the end of an 'else'
+                        if (tempLinkedIf != null && (JumpsIntoBlock() || JumpsOutOfCase()))
                         {
                             goto gotoJump;
                         }
@@ -289,7 +290,7 @@ namespace UELib.Core
 
                         // This can be inaccurate if the source goto jumps from within a case to in the middle of a default
                         // If that's the case the nest decompilation process should spew comments about it
-                        if (JumpsOutOfSwitch())
+                        if (switchEnd == -1 && JumpsOutOfSwitch())
                         {
                             NoJumpLabel();
                             SetEndComment();
@@ -327,6 +328,42 @@ namespace UELib.Core
                     // This is an implicit GoToToken.
                     Decompiler._CanAddSemicolon = true;
                     return $"goto {UDecompilingState.OffsetLabelName(CodeOffset)}";
+                }
+
+                private bool JumpsIntoBlock() =>
+                    Decompiler.DeserializedTokens.Any(token => token is JumpIfNotToken
+                                                                   or IteratorToken
+                                                                   or DynamicArrayIteratorToken
+                                                                   or CaseToken { IsDefault: false }
+                                                               && token.Position >= Position && token.Position < CodeOffset
+                                                               && ((JumpToken)token).CodeOffset > CodeOffset);
+
+                private bool JumpsOutOfCase()
+                {
+                    var switches = 0;
+                    foreach (var token in Decompiler.DeserializedTokens)
+                    {
+                        if (token.Position <= Position)
+                        {
+                            continue;
+                        }
+
+                        if (token.Position >= CodeOffset)
+                        {
+                            break;
+                        }
+
+                        if (token is SwitchToken)
+                        {
+                            ++switches;
+                        }
+                        else if (token is CaseToken { IsDefault: true } && --switches < 0)
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
                 }
 
                 private bool IsOnlyStatementOfIf()
@@ -384,7 +421,7 @@ namespace UELib.Core
 
                 private void NoJumpLabel()
                 {
-                    int i = Decompiler._TempLabels.FindIndex(p => p.entry.Position == CodeOffset);
+                    int i = Decompiler._TempLabels.FindIndex(p => p.entry.Position == CodeOffset && IsJumpLabel(p.entry));
                     if (i != -1)
                     {
                         var data = Decompiler._TempLabels[i];
@@ -492,7 +529,7 @@ namespace UELib.Core
                         var elseStartToken = Decompiler.DeserializedTokens[i];
 
                         // Test to see if this JumpIfNotToken is the if part of an if-else nest
-                        if (elseStartToken.Position == CodeOffset && prevToken is JumpToken ifEndJump)
+                        if (elseStartToken.Position == CodeOffset && prevToken is JumpToken ifEndJump && prevToken is not CaseToken)
                         {
                             if (elseStartToken is CaseToken && ifEndJump.JumpsOutOfSwitch())
                             {
@@ -500,8 +537,10 @@ namespace UELib.Core
                                 ifEndJump.MarkedAsSwitchBreak = true;
                             }
                             else if (elseStartToken.Position == CodeOffset &&
-                                     ifEndJump.CodeOffset != elseStartToken.Position &&
-                                     ifEndJump.CodeOffset > elseStartToken.Position &&
+                                     (ifEndJump.CodeOffset > elseStartToken.Position
+                                      // An empty 'else', although a 'continue' looks the same.
+                                      || ifEndJump.CodeOffset == elseStartToken.Position
+                                      && !Decompiler._Loops.Any(l => l.Contains(Position) && l.Continue == CodeOffset)) &&
                                      !ifEndJump.MarkedAsSwitchBreak &&
                                      !HasInnerJumpToOffset(CodeOffset, i))
                             {
@@ -542,7 +581,8 @@ namespace UELib.Core
                 private bool HasInnerJumpToOffset(int targetOffset, int elseStartTokenIndex)
                 {
                     int startIndex = Decompiler.DeserializedTokens.IndexOf(this) + 1;
-                    for (int tokenIndex = startIndex; tokenIndex < elseStartTokenIndex; ++tokenIndex)
+                    // The last one is the jump over the 'else'
+                    for (int tokenIndex = startIndex; tokenIndex < elseStartTokenIndex - 1; ++tokenIndex)
                     {
                         if (Decompiler.DeserializedTokens[tokenIndex] is JumpToken jump
                             && jump.CodeOffset == targetOffset)
