@@ -443,7 +443,11 @@ namespace UELib.Branch
                 FunctionFlags[(int)FunctionFlag.Private] = (ulong)Flags.FunctionFlags.Private;
                 FunctionFlags[(int)FunctionFlag.Protected] = (ulong)Flags.FunctionFlags.Protected;
 
-                FunctionFlags[(int)FunctionFlag.Delegate] = (ulong)Flags.FunctionFlags.Delegate;
+                // Unreal 2 has no delegates, some of its replicated functions have the same flag.
+                if (linker.Build.Name is not (UnrealPackage.GameBuild.BuildName.Unreal2 or UnrealPackage.GameBuild.BuildName.Unreal2XMP))
+                {
+                    FunctionFlags[(int)FunctionFlag.Delegate] = (ulong)Flags.FunctionFlags.Delegate;
+                }
             }
 
             // Missing in UT2003, appears with UT2004.
@@ -632,6 +636,8 @@ namespace UELib.Branch
                 {
                     0x15, linker.Version < 62
                         ? typeof(EndOfScriptToken)
+                        : linker.IsUnreal227
+                            ? typeof(MapElementToken)
                         // Attested in UE2 builds such as Unreal2 and Unreal2XMP, but not in any UE1 or UE2.5 builds, nor RS3 (UE2)
                         : linker.Version < (uint)PackageObjectLegacyVersion.UE3
                             ? typeof(LineNumberToken)
@@ -687,7 +693,11 @@ namespace UELib.Branch
                             : typeof(BadToken)
                 },
                 { 0x36, typeof(StructMemberToken) },
-                { 0x37, typeof(BadToken) },
+                {
+                    0x37, linker.IsUnreal227
+                        ? typeof(ConstructStructToken)
+                        : typeof(BadToken)
+                },
                 { 0x38, typeof(GlobalFunctionToken) },
 
                 // PrimitiveCast:MinConversion/RotationToVector (UE1)
@@ -754,7 +764,10 @@ namespace UELib.Branch
             {
                 tokenMap[0x10] = typeof(DynamicArrayElementToken);
                 // Added in a later engine build, but some UE1 games (or special builds) do allow this token.
-                tokenMap[0x37] = typeof(DynamicArrayLengthToken);
+                if (!linker.IsUnreal227)
+                {
+                    tokenMap[0x37] = typeof(DynamicArrayLengthToken);
+                }
             }
 
             if (linker.Version < (uint)PackageObjectLegacyVersion.PrimitiveCastTokenAdded)

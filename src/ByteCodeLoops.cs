@@ -65,6 +65,13 @@ namespace UELib.Core
                 return DeserializedTokens[index].Position;
             }
 
+            /// The next case, or the line number in front of it.
+            private ushort GetCaseEnd(CaseToken token)
+            {
+                var next = DeserializedTokens.Find(t => t.Position == token.CodeOffset && t is not LineNumberToken);
+                return next != null ? (ushort)GetStatementPosition(next) : token.CodeOffset;
+            }
+
             private void InitLoops()
             {
                 _Loops.Clear();
@@ -381,7 +388,20 @@ namespace UELib.Core
                     }
                 }
 
-                return switches.Count > 0 && FindBreakOffset(switches.Peek().Position, defaultToken) == end;
+                if (switches.Count == 0)
+                {
+                    return false;
+                }
+
+                int breakOffset = FindBreakOffset(switches.Peek().Position, defaultToken);
+
+                return breakOffset == end
+                       // Nothing breaks out of this switch, but there's a 'break' behind it that goes out of the switch around it.
+                       || breakOffset == -1
+                       && switches.Count > 1
+                       && TokenAt((ushort)end) is JumpToken jump && jump.GetType() == typeof(JumpToken)
+                       && jump.CodeOffset > jump.Position + jump.Size
+                       && TokenAt((ushort)(jump.Position + jump.Size)) is CaseToken;
             }
 
             private void RemoveLabelReference(int position)

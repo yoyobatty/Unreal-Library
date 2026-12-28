@@ -24,6 +24,7 @@ namespace UELib
         private readonly Dictionary<UObject, UObject> _LinkedObjects = new();
         private readonly Dictionary<UStruct, Dictionary<string, UFunction>> _Functions = new();
         private readonly Dictionary<UStruct, List<UFunction>> _Operators = new();
+        private readonly Dictionary<UClass, HashSet<UClass>> _TypeClasses = new();
 
         private Dictionary<ushort, NativeTableItem>? _Natives;
         private Queue<string>? _PendingNativePackages;
@@ -188,6 +189,20 @@ namespace UELib
             return operators;
         }
 
+        /// <summary>
+        /// The classes with a struct or enum that the class uses.
+        /// </summary>
+        internal HashSet<UClass> GetTypeClasses(UClass type)
+        {
+            if (!_TypeClasses.TryGetValue(type, out var classes))
+            {
+                classes = UClass.FindTypeClasses(type);
+                _TypeClasses.Add(type, classes);
+            }
+
+            return classes;
+        }
+
         private static bool IsNamed(UnrealPackage package, string packageName) =>
             string.Equals(package.PackageName, packageName, StringComparison.OrdinalIgnoreCase);
 
@@ -226,7 +241,12 @@ namespace UELib
             {
                 LibServices.LogService.SilentException(new UnrealException($"Couldn't link package '{path}'", exception));
                 MissingPackages.Add(packageName);
-                package?.Dispose();
+                if (package != null)
+                {
+                    // Or it takes this linker down with it.
+                    package.ImportLinker = null;
+                    package.Dispose();
+                }
 
                 return null;
             }
@@ -269,6 +289,10 @@ namespace UELib
             _OpenedPackages.Clear();
             _LinkedObjects.Clear();
             _Functions.Clear();
+            _Operators.Clear();
+            _TypeClasses.Clear();
+            _Natives = null;
+            _NativePackages.Clear();
             _Packages.Clear();
         }
     }

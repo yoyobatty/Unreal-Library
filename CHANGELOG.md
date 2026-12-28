@@ -21,7 +21,11 @@
 * Compressed packages (LZO and zlib) get unpacked when they load, see `UnrealPackageDecompressor`. The chunk table was also read in the wrong order.
 * UE3: fixed struct arrays in the default properties, and the properties of components that don't have "Component" in their name.
 * Unreal II: loops are no longer gotos, and no more double `return`.
-* Added support for Unreal packages from the 227 patch.
+* Added support for Unreal packages from the 227 patch, with the names of its new functions.
+* UE3: struct values that came out as `/* ERROR */` in Goat Simulator and Dishonored.
+* UE3: code of UT3 compiles again. Things like `array<class<Actor> >`, skipped optional arguments, `hidecategories` and objects of the parent class were wrong.
+* `dependson` never goes in a circle, UCC hangs on those.
+* One broken package in the game's folder no longer stops it from looking things up in the others.
 * UT99: enum names in comparisons, e.g. `Role == ROLE_Authority`
 * Position comments such as `// End:0x44` are off by default, see `UnrealConfig.ShowDecompilerNotes`
 

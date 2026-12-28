@@ -208,7 +208,8 @@ namespace UELib.Core
 
         public bool IsPost()
         {
-            return IsOperator() && OperPrecedence == 0;
+            // Unreal 2 has 'preoperator' functions without a native number, those have no precedence either.
+            return IsOperator() && OperPrecedence == 0 && !IsPre();
         }
 
         public bool IsPre()

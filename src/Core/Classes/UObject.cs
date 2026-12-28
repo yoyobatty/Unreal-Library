@@ -398,11 +398,25 @@ namespace UELib.Core
             DeserializeProperties(stream);
         }
 
-        private static bool IsComponentClass(UClass @class) =>
-            ((string)@class.Name).EndsWith("Component")
-            // e.g. UTVehicleWheel, but the class is mostly in another package
-            || @class.Package?.ImportLinker != null
-            && @class.EnumerateSuper(@class).Any(super => super.Name == "Component");
+        internal static bool IsComponentClass(UClass @class)
+        {
+            // The name isn't enough for e.g. UTVehicleWheel, and Dishonored has classes that only sound like one.
+            if (@class.Package?.ImportLinker != null)
+            {
+                var supers = @class.EnumerateSuper(@class).ToList();
+                if (supers.Any(super => super.Name == "Component"))
+                {
+                    return true;
+                }
+
+                if (supers.Any(super => super.Name == "Object"))
+                {
+                    return false;
+                }
+            }
+
+            return ((string)@class.Name).EndsWith("Component");
+        }
 
         private void DeserializeTemplate(IUnrealStream stream, UComponent component)
         {
@@ -415,6 +429,13 @@ namespace UELib.Core
                 stream.Record(nameof(component.TemplateName), component.TemplateName);
             }
         }
+
+        /// <summary>
+        /// Whether this is the object with the default properties of a UE3 class.
+        /// </summary>
+        internal bool IsClassDefaultObject() =>
+            Package.Version >= (uint)PackageObjectLegacyVersion.UE3
+            && ((string)Name).StartsWith("Default__", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
         /// Checks if the object is a template.
@@ -594,6 +615,12 @@ namespace UELib.Core
 
         public bool IsProtected()
         {
+            // Unreal 2 has no flag for it, it only takes the public one away. A private variable has the final flag there.
+            if (Package.Build.Name is UnrealPackage.GameBuild.BuildName.Unreal2 or UnrealPackage.GameBuild.BuildName.Unreal2XMP)
+            {
+                return !ObjectFlags.HasFlag(ObjectFlag.Public) && !ObjectFlags.HasFlag(ObjectFlag.Final);
+            }
+
             return ObjectFlags.HasFlag(ObjectFlag.Protected);
         }
 

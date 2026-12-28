@@ -40,7 +40,11 @@ namespace UELib.Core
         /// <inheritdoc/>
         public override string GetFriendlyType()
         {
-            return $"array<{GetFriendlyInnerType()}>";
+            string innerType = GetFriendlyInnerType();
+            // The compiler reads >> as an operator, e.g. array<delegate<OnFinished> >
+            return innerType.EndsWith(">") && Package.ImportLinker != null
+                ? $"array<{innerType} >"
+                : $"array<{innerType}>";
         }
 
         public override string GetFriendlyInnerType()

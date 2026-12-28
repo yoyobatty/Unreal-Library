@@ -1243,6 +1243,9 @@ namespace UELib
 
             public UnrealFlags<PackageFlag> PackageFlags;
 
+            /// Where the flags are in the file, to take the compression out of the header.
+            internal long PackageFlagsOffset;
+
             /// <summary>
             /// The size of the package header, including the tables.
             /// </summary>
@@ -1300,6 +1303,9 @@ namespace UELib
             /// Null if (<see cref="Version"/> &lt; <see cref="PackageObjectLegacyVersion.CompressionAdded"/>)
             /// </summary>
             public UArray<CompressedChunk> CompressedChunks;
+
+            internal long CompressionFlagsOffset;
+            internal long CompressedChunksEndOffset;
 
             public uint PackageSource;
 
@@ -2174,6 +2180,7 @@ namespace UELib
                 }
 
                 // version >= 34
+                PackageFlagsOffset = stream.Position;
                 PackageFlags = stream.ReadFlags32<PackageFlag>();
                 Console.WriteLine("Package Flags:" + PackageFlags);
 #if HAWKEN || GIGANTIC
@@ -2516,10 +2523,12 @@ namespace UELib
                 // Read compressed info?
                 if (stream.Version >= (uint)PackageObjectLegacyVersion.CompressionAdded)
                 {
+                    CompressionFlagsOffset = stream.Position;
                     CompressionFlags = stream.ReadUInt32();
                     Console.WriteLine("CompressionFlags:" + CompressionFlags);
 
                     stream.ReadArray(out CompressedChunks);
+                    CompressedChunksEndOffset = stream.Position;
                 }
 
                 // SFX reads 392?
@@ -2731,6 +2740,9 @@ namespace UELib
         public static ushort OverrideVersion;
 
         public ushort LicenseeVersion => Summary.LicenseeVersion;
+
+        // The OldUnreal 227 patch of Unreal (Gold)
+        internal bool IsUnreal227 => Summary is { Version: 69, LicenseeVersion: 227 };
 
         /// <summary>
         /// For debugging purposes. Change this to override the present Version deserialized from the package.
@@ -3050,8 +3062,7 @@ namespace UELib
 
             try
             {
-                byte[]? data = UnrealPackageDecompressor.Decompress(
-                    stream, Summary.CompressedChunks, (CompressionFlags)Summary.CompressionFlags);
+                byte[]? data = UnrealPackageDecompressor.Decompress(stream, Summary);
                 if (data == null)
                 {
                     return false;

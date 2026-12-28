@@ -698,7 +698,7 @@ namespace UELib.Core
                     SetEndComment();
                     if (CodeOffset != ushort.MaxValue)
                     {
-                        Decompiler._Nester.AddNest(NestManager.Nest.NestType.Case, Position, CodeOffset);
+                        Decompiler._Nester.AddNest(NestManager.Nest.NestType.Case, Position, Decompiler.GetCaseEnd(this));
                         var output = $"case {DecompileNext()}:";
                         Decompiler._CanAddSemicolon = false;
                         return output;
@@ -708,9 +708,13 @@ namespace UELib.Core
                     Decompiler._CanAddSemicolon = false;
 
                     // The compiler adds one to every switch.
-                    return Decompiler.IsEmptyDefault(this)
-                        ? string.Empty
-                        : "default:";
+                    if (Decompiler.IsEmptyDefault(this))
+                    {
+                        Decompiler._Nester.TryAddNestEnd(NestManager.Nest.NestType.Switch, Position + Size);
+                        return string.Empty;
+                    }
+
+                    return "default:";
                 }
             }
 
@@ -872,7 +876,10 @@ namespace UELib.Core
                     var nextToken = Decompiler.DeserializedTokens
                         .Skip(Decompiler.CurrentTokenIndex + 1)
                         .FirstOrDefault(t => t is not NothingToken);
-                    if (nextToken is EndOfScriptToken or LabelTableToken)
+                    if (nextToken is EndOfScriptToken or LabelTableToken
+                        // UE1 has no label table if there are no labels
+                        || nextToken == null
+                            && (Package.Version < 100 || Package.Build.Name is UnrealPackage.GameBuild.BuildName.Unreal2 or UnrealPackage.GameBuild.BuildName.Unreal2XMP))
                     {
                         return string.Empty;
                     }

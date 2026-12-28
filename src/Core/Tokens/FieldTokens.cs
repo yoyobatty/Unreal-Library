@@ -1,4 +1,6 @@
-﻿using UELib.ObjectModel.Annotations;
+﻿using System.Collections.Generic;
+using System.Linq;
+using UELib.ObjectModel.Annotations;
 using UELib.Tokens;
 
 namespace UELib.Core
@@ -22,6 +24,39 @@ namespace UELib.Core
                 {
                     LastField = Object;
                     return Object != null ? Object.Name : "@NULL";
+                }
+            }
+
+            /// <summary>
+            /// Only in the 227 patch of Unreal, e.g. Construct&lt;Plane&gt;(X=1, Y=2)
+            /// </summary>
+            public class ConstructStructToken : Token
+            {
+                public UStruct Struct;
+                public List<UProperty> Fields = new();
+
+                public override void Deserialize(IUnrealStream stream)
+                {
+                    Struct = stream.ReadObject<UStruct>();
+                    Decompiler.AlignObjectSize();
+
+                    byte count = stream.ReadByte();
+                    Decompiler.AlignSize(sizeof(byte));
+
+                    for (int i = 0; i < count; ++i)
+                    {
+                        Fields.Add(stream.ReadObject<UProperty>());
+                        Decompiler.AlignObjectSize();
+
+                        DeserializeNext();
+                    }
+                }
+
+                public override string Decompile()
+                {
+                    var values = Fields.Select(field => $"{field.Name}={DecompileNext()}").ToList();
+
+                    return $"Construct<{Struct.Name}>({string.Join(", ", values)})";
                 }
             }
 

@@ -63,7 +63,7 @@ namespace UELib.Core
                 {
                 tryNext:
                     var token = Decompiler.NextToken;
-                    if (token is DebugInfoToken) goto tryNext;
+                    if (token is DebugInfoToken or LineNumberToken) goto tryNext;
 
                     return Decompiler.FormatEnumCast(token, token.Decompile());
                 }
@@ -80,7 +80,7 @@ namespace UELib.Core
                 {
                 tryNext:
                     var t = Decompiler.NextToken;
-                    if (t is DebugInfoToken) goto tryNext;
+                    if (t is DebugInfoToken or LineNumberToken) goto tryNext;
 
                     return t;
                 }
@@ -101,7 +101,7 @@ namespace UELib.Core
                 {
                 tryNext:
                     var token = Decompiler.NextToken;
-                    if (token is DebugInfoToken) goto tryNext;
+                    if (token is DebugInfoToken or LineNumberToken) goto tryNext;
                     // This assertion will fail in most cases if the native indexes are a mismatch.
 #if DEBUG
                     Services.LibServices.LogService.SilentAssert(token is T, $"Expected to skip a token of type '{typeof(T)}', but got '{token.GetType()}'");

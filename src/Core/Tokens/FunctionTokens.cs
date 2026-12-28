@@ -55,10 +55,10 @@ namespace UELib.Core
                         case NativeFunctionToken token when token.NativeItem.Type == FunctionType.Operator:
                             return token.NativeItem.OperPrecedence;
 
-                        case FinalFunctionToken token when token.Function.IsOperator()
-                                                            && !token.Function.IsPre()
-                                                            && !token.Function.IsPost():
-                            return token.Function.OperPrecedence;
+                        case FinalFunctionToken { LinkedFunction: var function } when function.IsOperator()
+                                                                                      && !function.IsPre()
+                                                                                      && !function.IsPost():
+                            return function.OperPrecedence;
 
                         default:
                             return 0;
@@ -73,6 +73,7 @@ namespace UELib.Core
 
                     // Operators go from left to right, e.g. A - (B - C)
                     return childPrecedence > parentPrecedence || (isRightOperand && childPrecedence == parentPrecedence)
+                           || Decompiler._ParenthesizedTokens.Contains(t)
                         ? $"({t.Decompile()})"
                         : t.Decompile();
                 }
@@ -82,7 +83,7 @@ namespace UELib.Core
                     return t switch
                     {
                         NativeFunctionToken { NativeItem.Type: FunctionType.Operator or FunctionType.Function } => true,
-                        FinalFunctionToken { Function: var function } when function.IsOperator() => true,
+                        FinalFunctionToken { LinkedFunction: var function } when function.IsOperator() => true,
                         PrimitiveCastToken cast when t.Children.Count > 0 && Decompiler.IsImplicitCast(cast) => UnaryOperandNeedsParentheses(t.Children[0]),
                         _ => GetInfixOperPrecedence(t) > 0
                     };
@@ -118,7 +119,7 @@ namespace UELib.Core
                 protected string DecompileOperator(string operatorName, byte operPrecedence = byte.MaxValue)
                 {
                     var output =
-                        $"{PrecedenceToken(NextToken(), operPrecedence)} {operatorName} {PrecedenceToken(NextToken(), operPrecedence, true)}";
+                        $"{PrecedenceToken(NextToken(), Decompiler.GetLowestPrecedence(operatorName, operPrecedence))} {operatorName} {PrecedenceToken(NextToken(), operPrecedence, true)}";
                     AssertSkipCurrentToken<EndFunctionParmsToken>();
                     return output;
                 }
@@ -158,6 +159,13 @@ namespace UELib.Core
                     {
                     next:
                         var t = NextToken();
+                        // A mark that Unreal 227 puts in front of some string arguments, it's not in the source.
+                        if (t is NativeFunctionToken { NativeItem: { Function: null, ByteToken: 209 } } && Package.IsUnreal227)
+                        {
+                            t.Decompile();
+                            goto next;
+                        }
+
                         tokens.Add(Tuple.Create(t, Decompiler.FormatEnumCast(t, t.Decompile())));
                         if (!(t is EndFunctionParmsToken))
                             goto next;
@@ -173,7 +181,12 @@ namespace UELib.Core
                         {
                             // Skipped optional parameters
                             case EmptyParmToken _:
-                                output.Append(v);
+                                // The first one has no ',' in front of it, e.g. SetLightProperties(, NewColor)
+                                if (i > 0 || Package.Version < (uint)PackageObjectLegacyVersion.UE3)
+                                {
+                                    output.Append(v);
+                                }
+
                                 break;
 
                             // End ")"
@@ -213,6 +226,9 @@ namespace UELib.Core
             {
                 public UFunction Function;
 
+                /// An operator from another package is only known as one if that package is open too.
+                public UFunction LinkedFunction => Function.Linked() ?? Function;
+
                 public override void Deserialize(IUnrealStream stream)
                 {
                     Function = stream.ReadObject<UFunction>();
@@ -225,17 +241,17 @@ namespace UELib.Core
                 {
                     var output = string.Empty;
                     // Support for non native operators.
-                    if (Function.IsPost())
+                    if (LinkedFunction.IsPost())
                     {
-                        output = DecompilePostOperator(Function.FriendlyName);
+                        output = DecompilePostOperator(LinkedFunction.FriendlyName);
                     }
-                    else if (Function.IsPre())
+                    else if (LinkedFunction.IsPre())
                     {
-                        output = DecompilePreOperator(Function.FriendlyName);
+                        output = DecompilePreOperator(LinkedFunction.FriendlyName);
                     }
-                    else if (Function.IsOperator())
+                    else if (LinkedFunction.IsOperator())
                     {
-                        output = DecompileOperator(Function.FriendlyName, Function.OperPrecedence);
+                        output = DecompileOperator(LinkedFunction.FriendlyName, LinkedFunction.OperPrecedence);
                     }
                     else
                     {
@@ -397,9 +413,104 @@ namespace UELib.Core
                     DeserializeCall(stream);
                 }
 
+                /// <summary>
+                /// The 227 patch of Unreal has arrays, maps and a conditional operator, but its compiler writes them as native
+                /// functions that aren't declared anywhere (except for some of the array functions).
+                /// </summary>
+                private string? DecompileUnreal227()
+                {
+                    int native = NativeItem.ByteToken;
+                    if (NativeItem.Function != null && native != 240)
+                    {
+                        return null;
+                    }
+
+                    switch (native)
+                    {
+                        case 401:
+                        {
+                            // The parameter is written as an object, e.g. FloatProperty'Package.Class.Function.Param'
+                            var parameter = NextToken() as ObjectConstToken;
+                            string name = parameter?.ObjectRef?.Name ?? string.Empty;
+                            AssertSkipCurrentToken<EndFunctionParmsToken>();
+
+                            return $"IsValid({name})";
+                        }
+
+                        case 542:
+                        {
+                            string condition = DecompileNext();
+                            // How much to skip if it's false or true
+                            NextToken();
+                            string ifTrue = DecompileNext();
+                            string ifFalse = DecompileNext();
+                            AssertSkipCurrentToken<EndFunctionParmsToken>();
+
+                            // The compiler only keeps the first number of e.g. return (A == 4 ? 255 : B);
+                            return Parent is ReturnToken or LetToken
+                                ? $"{condition} ? {ifTrue} : {ifFalse}"
+                                : $"({condition} ? {ifTrue} : {ifFalse})";
+                        }
+
+                        case 240:
+                        {
+                            string sortArray = DecompileUnaryOperand(NextToken());
+                            string function = NextToken() is ObjectConstToken { ObjectRef: { } sortFunction } ? sortFunction.Name : "none";
+                            DecompileParms();
+
+                            return $"{sortArray}.Sort({function})";
+                        }
+
+                        case 499:
+                        {
+                            string array = DecompileUnaryOperand(NextToken());
+                            string method = DecompileNext();
+                            if (method != "3")
+                            {
+                                method = method switch { "0" => "Add", "1" => "AddUnique", _ => "RemoveValue" };
+
+                                return $"{array}.{method}({DecompileParms()})";
+                            }
+
+                            // The name of a field comes first if the array has structs
+                            bool hasField = DecompileNext() == "true";
+                            string field = hasField && NextToken() is ObjectConstToken { ObjectRef: { } property }
+                                ? $"{property.Name}, "
+                                : string.Empty;
+
+                            return $"{array}.Find({field}{DecompileParms()})";
+                        }
+
+                        case 513 or 515 or 516 or 535 or 538 or 640 or 641 or 642:
+                        {
+                            string array = DecompileUnaryOperand(NextToken());
+                            string arguments = DecompileParms();
+
+                            return native switch
+                            {
+                                513 => $"{array}.Has({arguments})",
+                                535 or 642 => $"{array}.Remove({arguments})",
+                                538 => $"{array}.Empty({arguments})",
+                                640 => arguments.Length > 0 ? $"{array}.SetSize({arguments})" : $"{array}.Size()",
+                                641 => $"{array}.Insert({arguments})",
+                                // foreach
+                                _ => $"{array}({arguments})"
+                            };
+                        }
+                    }
+
+                    return null;
+                }
+
                 public override string Decompile()
                 {
                     string output;
+                    if (Package.IsUnreal227 && DecompileUnreal227() is { } unreal227Output)
+                    {
+                        Decompiler._CanAddSemicolon = true;
+                        return unreal227Output;
+                    }
+
                     switch (NativeItem.Type)
                     {
                         // UT99 v469 has dynamic arrays, but these functions aren't declared anywhere.

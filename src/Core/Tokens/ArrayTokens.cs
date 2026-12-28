@@ -30,6 +30,22 @@ namespace UELib.Core
                 }
             }
 
+            /// <summary>
+            /// Only in the 227 patch of Unreal, e.g. Map["Key"]
+            /// </summary>
+            public class MapElementToken : ArrayElementToken
+            {
+                public UProperty KeyProperty;
+
+                public override void Deserialize(IUnrealStream stream)
+                {
+                    KeyProperty = stream.ReadObject<UProperty>();
+                    Decompiler.AlignObjectSize();
+
+                    base.Deserialize(stream);
+                }
+            }
+
             [ExprToken(ExprToken.DynArrayElement)]
             public class DynamicArrayElementToken : ArrayElementToken
             {

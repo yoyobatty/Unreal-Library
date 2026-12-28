@@ -60,5 +60,9 @@
 
         // Auto-conversions for old (<= 61) "StructName"s
         Rotation = Rotator,
+
+        // Unreal 227, never saved as a number.
+        AnyProperty			= (4 + StructOffset),
+        ButtonProperty		= (5 + StructOffset),
     }
 }

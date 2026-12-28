@@ -145,6 +145,18 @@ namespace UELib.Core
             return $"[{arraySizeDecl}]";
         }
 
+        /// <summary>
+        /// Unreal 227 saves 'protected' as 'const', but the class itself can still assign a protected variable.
+        /// </summary>
+        private bool IsUnreal227Protected() =>
+            Package.IsUnreal227
+            && Package.ImportLinker != null
+            && Outer is UClass @class
+            && @class.EnumerateFields<UStruct>()
+                .SelectMany(s => s is UState ? s.EnumerateFields<UFunction>().Append(s) : new[] { s })
+                .Append(@class)
+                .Any(s => s.ByteCodeManager?.IsAssigned(this) == true);
+
         private string FormatAccess()
         {
             var output = string.Empty;
@@ -223,7 +235,7 @@ namespace UELib.Core
             {
                 copyFlags &= ~PropertyFlags.GetFlag(PropertyFlag.Parm);
                 // Oldest attestation for R6 v241
-                if (Package.Version > (uint)PackageObjectLegacyVersion.UE3)
+                if (Package.Version > (uint)PackageObjectLegacyVersion.UE3 || Package.IsUnreal227)
                 {
                     if (HasPropertyFlag(PropertyFlag.Const))
                     {
@@ -435,7 +447,7 @@ namespace UELib.Core
 
                 if (HasPropertyFlag(PropertyFlag.Const))
                 {
-                    output += "const ";
+                    output += IsUnreal227Protected() ? "protected " : "const ";
                     copyFlags &= ~PropertyFlags.GetFlag(PropertyFlag.Const);
                 }
 

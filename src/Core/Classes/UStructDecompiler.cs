@@ -254,7 +254,7 @@ namespace UELib.Core
                 Properties = Default.Properties;
             }
 
-            if (Properties == null || !Properties.Any())
+            if ((Properties == null || !Properties.Any()) && !HasSubObjects())
                 return string.Empty;
 
             var output = string.Empty;

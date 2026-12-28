@@ -90,9 +90,9 @@ namespace UELib.Core
                     Decompiler._IsWithinClassContext = false;
                     if (Package.ImportLinker != null
                         && Children.Count > 1
-                        && Children[1] is IntConstToken or IntConstByteToken or FloatConstToken or StringConstToken or NameConstToken)
+                        && Children[1] is IntZeroToken or IntOneToken or IntConstToken or IntConstByteToken or ByteConstToken or FloatConstToken or StringConstToken or NameConstToken)
                     {
-                        string? constant = Decompiler.FindConstant(Children[0], member);
+                        string? constant = Decompiler.FindConstant(Children[0], Children[1], member);
                         return constant != null
                             ? $"{context}.{constant}"
                             : member;

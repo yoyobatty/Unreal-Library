@@ -198,11 +198,13 @@ namespace UELib.Core
 
                 public override string Decompile()
                 {
-                    // The compiler reads a package such as '2K4Menus' as a number, but it can find the object by its name alone.
+                    // The compiler reads a package such as '2K4Menus' as a number, and it stops at a group such as '(All)',
+                    // but it can find the object by its name alone.
                     if (ObjectRef != null
                         && Package.ImportLinker != null
                         && Package.Version < (uint)PackageObjectLegacyVersion.UE3
-                        && char.IsDigit(ObjectRef.GetReferencePath().Split('\'')[1][0]))
+                        && (char.IsDigit(ObjectRef.GetReferencePath().Split('\'')[1][0])
+                            || ObjectRef.GetReferencePath().IndexOfAny(new[] { '(', ')' }) != -1))
                     {
                         return $"{ObjectRef.GetReferencePath().Split('\'')[0]}'{ObjectRef.Name}'";
                     }

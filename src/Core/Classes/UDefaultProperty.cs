@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using UELib.Annotations;
 using UELib.Branch;
+using UELib.Flags;
 using UELib.Services;
 using UELib.Types;
 using UELib.UnrealScript;
@@ -32,6 +33,9 @@ namespace UELib.Core
         private const byte DoNotAppendName = 0x01;
         private const byte ReplaceNameMarker = 0x02;
 
+        // UE3 has its own way to write an empty array, e.g. VariableLinks.Empty
+        private const string EmptyArray = ".Empty";
+
         private readonly UObject _Container; // tag source
         private UStruct _Outer; // class/struct of the tag source
         private bool _RecordingEnabled = true;
@@ -43,6 +47,9 @@ namespace UELib.Core
         internal long _PropertyValuePosition { get; set; }
 
         private byte _TempFlags { get; set; }
+
+        private bool _IsBinaryStructMember;
+        private bool _HasEnumNamesInArray;
 
         /// <summary>
         ///     The deserialized and decompiled output.
@@ -102,6 +109,11 @@ namespace UELib.Core
                 }
             }
 
+            if (value == EmptyArray)
+            {
+                return $"{name}{EmptyArray}";
+            }
+
             string expr = name;
             return ArrayIndex > 0
                 ? $"{expr}{PropertyDisplay.FormatT3DElementAccess(ArrayIndex.ToString(), _Container.Package.Version)}={value}"
@@ -138,7 +150,7 @@ namespace UELib.Core
                 switch (property.Type)
                 {
                     case PropertyType.StructProperty:
-                        propertySource = ((UStructProperty)property).Struct;
+                        propertySource = ((UStructProperty)property).Struct.Linked();
                         break;
 
                     case PropertyType.ArrayProperty:
@@ -149,7 +161,7 @@ namespace UELib.Core
                         var arrayInnerField = arrayField.InnerProperty;
                         if (arrayInnerField?.Type == PropertyType.StructProperty)
                         {
-                            propertySource = ((UStructProperty)arrayInnerField).Struct;
+                            propertySource = ((UStructProperty)arrayInnerField).Struct.Linked();
                         }
 
                         break;
@@ -159,6 +171,46 @@ namespace UELib.Core
             }
 
             return (T)property;
+        }
+
+        /// <summary>
+        /// Whether the value is the copy of an inherited object that isn't a component.
+        /// The compiler makes that one by itself, and it finds a different object if we name it.
+        /// </summary>
+        internal bool IsInheritedObject()
+        {
+            if (Type != PropertyType.ObjectProperty
+                || _Container.Package.ImportLinker == null
+                || !_Container.IsClassDefaultObject())
+            {
+                return false;
+            }
+
+            _Buffer = _Container.LoadBuffer();
+            try
+            {
+                _Buffer.Seek(_PropertyValuePosition, SeekOrigin.Begin);
+                var value = _Buffer.ReadObject();
+                return value != null
+                       && value.Outer == _Container
+                       && value is not UComponent
+                       && !UObject.IsComponentClass(value.Class)
+                       && value.IsInheritedSubObject();
+            }
+            finally
+            {
+                _Container.MaybeDisposeBuffer();
+            }
+        }
+
+        private static UObject FindDeclaration(UObject subObject)
+        {
+            while (subObject.Archetype.Linked() is { } archetype && archetype != subObject)
+            {
+                subObject = archetype;
+            }
+
+            return subObject;
         }
 
         /// <summary>
@@ -172,13 +224,19 @@ namespace UELib.Core
                 return null;
             }
 
-            var property = FindProperty<UProperty>(_Outer, out _);
-            var byteProperty = (property as UArrayProperty)?.InnerProperty as UByteProperty ?? property as UByteProperty;
-            var names = byteProperty?.Enum.Linked()?.Names;
+            var names = GetEnumNames();
 
             return names != null && value < names.Count
                 ? names[value]
                 : null;
+        }
+
+        private IList<UName>? GetEnumNames()
+        {
+            var property = FindProperty<UProperty>(_Outer, out _);
+            var byteProperty = (property as UArrayProperty)?.InnerProperty as UByteProperty ?? property as UByteProperty;
+
+            return byteProperty?.Enum.Linked()?.Names;
         }
 
         [Conditional("BINARYMETADATA")]
@@ -251,7 +309,8 @@ namespace UELib.Core
         public UDefaultProperty(UObject owner, UStruct? outer = null)
         {
             _Container = owner;
-            _Outer = outer ?? (UStruct)(_Container.Class ?? _Container);
+            // The defaults of a struct are about its own fields, its class is just "ScriptStruct"
+            _Outer = outer ?? _Container as UStruct ?? _Container.Class;
             Debug.Assert(_Outer != null);
             
             Debug.Assert(owner.Buffer != null);
@@ -321,6 +380,7 @@ namespace UELib.Core
             _TagPosition = _Buffer.Position;
             // The last one may have been a struct
             _TypeData = default;
+            ArrayIndex = -1;
             if (DeserializeNextTag())
             {
                 return false;
@@ -739,7 +799,10 @@ namespace UELib.Core
                     {
                         var value = _Buffer.ReadNameReference();
                         Record(nameof(value), value);
-                        propertyValue = $"\"{value}\"";
+                        // The compiler of Unreal 2 takes the quotes as a part of the name.
+                        propertyValue = _Buffer.Package.Build.Name is UnrealPackage.GameBuild.BuildName.Unreal2 or UnrealPackage.GameBuild.BuildName.Unreal2XMP
+                            ? value.ToString()
+                            : $"\"{value}\"";
                         break;
                     }
 #if GIGANTIC
@@ -811,9 +874,12 @@ namespace UELib.Core
                 case PropertyType.ByteProperty:
                     {
                         if (_Buffer.Version >= (uint)PackageObjectLegacyVersion.EnumTagNameAddedToBytePropertyTag
-                            && Type == PropertyType.ByteProperty
-                            // Cannot compare size with 1 because this byte value may be part of a struct.
-                            && _Buffer.Position + 1 != _PropertyValuePosition + Size)
+                            && (_IsBinaryStructMember
+                                ? GetEnumNames() != null
+                                : Type == PropertyType.ByteProperty
+                                    // Cannot compare size with 1 because this byte value may be part of a struct.
+                                    ? _Buffer.Position + 1 != _PropertyValuePosition + Size
+                                    : _HasEnumNamesInArray))
                         {
                             string enumTagName = _Buffer.ReadName();
                             Record(nameof(enumTagName), enumTagName);
@@ -860,6 +926,28 @@ namespace UELib.Core
                         bool shouldInline = constantObject.Outer == _Container
                                             && !isPendingInline
                                             && !isInlined;
+                        // Every class gets its own copy of the objects that it inherits, those are not in the source.
+                        if (shouldInline
+                            && _Buffer.Package.ImportLinker != null
+                            && constantObject.Archetype != null)
+                        {
+                            if (constantObject.IsInheritedSubObject())
+                            {
+                                propertyValue = constantObject.Name;
+                                break;
+                            }
+
+                            // The class can only change it where it was declared, that's next to the component.
+                            if (_Container.Archetype != null
+                                && !_Container.IsClassDefaultObject()
+                                && FindDeclaration(constantObject).Outer?.IsClassDefaultObject() == true)
+                            {
+                                UDecompilingState.s_siblingSubObjects.Add(constantObject);
+                                propertyValue = constantObject.Name;
+                                break;
+                            }
+                        }
+
                         if (shouldInline)
                         {
                             if ((deserializeFlags & DeserializeFlags.WithinStruct) == 0)
@@ -893,19 +981,21 @@ namespace UELib.Core
 
                             // Within a struct, to be inlined later on!
                             UDecompilingState.s_inlinedSubObjects.Add(constantObject, false);
-                            propertyValue = $"{Name}={constantObject.Name}";
+                            propertyValue = constantObject.Name;
 
                             break;
                         }
 
-                        bool isSibling = _Container.IsClassSubObject() && constantObject.Outer == _Container.Outer;
+                        bool isSibling = constantObject.Outer == _Container.Outer
+                                         && (_Container.IsClassSubObject()
+                                             || _Buffer.Package.ImportLinker != null && _Container.Outer?.IsClassDefaultObject() == true);
                         if (isSibling && constantObject != _Container)
                         {
                             UDecompilingState.s_siblingSubObjects.Add(constantObject);
                         }
 
                         // Use shorthand for inlined objects.
-                        propertyValue = isInlined || isSibling
+                        propertyValue = isPendingInline || isSibling
                             ? constantObject.Name
                             : PropertyDisplay.FormatLiteral(constantObject);
 
@@ -947,7 +1037,7 @@ namespace UELib.Core
                 case PropertyType.StructProperty:
                     {
                         deserializeFlags |= DeserializeFlags.WithinStruct;
-                        FindProperty<UProperty>(_Outer, out var propertySource);
+                        var structProperty = FindProperty<UProperty>(_Outer, out var propertySource);
 
                         if (UStructProperty.PropertyValueSerializer.CanSerializeStructUsingBinary(_Buffer))
                         {
@@ -970,7 +1060,9 @@ namespace UELib.Core
                             {
                                 // Deserialize using the atomic serializer.
                                 propertyValue +=
-                                    LegacyDeserializeDefaultBinaryStructValue(binaryStructType, deserializeFlags);
+                                    GetStructType(structProperty) is { } structType
+                                        ? DeserializeBinaryStruct(structType, deserializeFlags)
+                                        : LegacyDeserializeDefaultBinaryStructValue(binaryStructType, deserializeFlags);
 
                                 goto output;
                             }
@@ -1028,7 +1120,14 @@ namespace UELib.Core
                         Record(nameof(arraySize), arraySize);
                         if (arraySize == 0)
                         {
-                            propertyValue = _Buffer.Version < (uint)PackageObjectLegacyVersion.UE3 ? "()" : "none";
+                            propertyValue = _Buffer.Version < (uint)PackageObjectLegacyVersion.UE3
+                                            // The compiler takes no 'none' for an array in a struct
+                                            || _Buffer.Package.ImportLinker != null
+                                            && (deserializeFlags & DeserializeFlags.WithinStruct) != 0
+                                ? "()"
+                                : _Buffer.Package.ImportLinker != null
+                                    ? EmptyArray
+                                    : "none";
                             break;
                         }
 
@@ -1077,6 +1176,10 @@ namespace UELib.Core
                             propertyValue = "/* Array type was not detected. */";
                             break;
                         }
+
+                        // A plain array<byte> has one byte for each element, an array of enums has names.
+                        _HasEnumNamesInArray = arrayType == PropertyType.ByteProperty
+                                               && Size - sizeof(int) == arraySize * 8;
 
                         deserializeFlags |= DeserializeFlags.WithinArray;
                         if ((deserializeFlags & DeserializeFlags.WithinStruct) != 0)
@@ -1235,6 +1338,61 @@ namespace UELib.Core
 
             _Outer = orgOuter;
             return propertyValue;
+        }
+
+        private static UStruct? GetStructType(UProperty? property)
+        {
+            var structProperty = (property as UArrayProperty)?.InnerProperty as UStructProperty ?? property as UStructProperty;
+            var structType = structProperty?.Struct.Linked();
+
+            // An import has no fields.
+            return structType?.ImportTable == null ? structType : null;
+        }
+
+        /// <summary>
+        /// Reads a struct that was saved without tags, all its values are right behind each other in the order of
+        /// its fields. The engine starts with the fields of the struct itself, those of its super come last.
+        /// </summary>
+        private string DeserializeBinaryStruct(UStruct structType, DeserializeFlags deserializeFlags)
+        {
+            var values = new List<string>();
+            long endPosition = _PropertyValuePosition + Size;
+            // UE3 also saves the transient fields when it's for the defaults of a class or struct.
+            bool hasTransients = _Buffer.Version >= (uint)PackageObjectLegacyVersion.UE3
+                                 && (_Container is UStruct || _Container.ObjectFlags.HasFlag(ObjectFlag.ClassDefaultObject));
+
+            foreach (var property in new[] { structType }
+                         .Concat(structType.EnumerateSuper())
+                         .SelectMany(type => type.EnumerateFields<UProperty>())
+                         .Where(property => !property.PropertyFlags.HasFlag(PropertyFlag.Native)
+                                            && (hasTransients || !property.PropertyFlags.HasFlag(PropertyFlag.Transient))))
+            {
+                for (int i = 0; i < Math.Max(1, property.ArrayDim); ++i)
+                {
+                    // The struct got new fields after this was saved.
+                    if (_Buffer.Position >= endPosition)
+                    {
+                        return string.Join(",", values);
+                    }
+
+                    var tag = new UDefaultProperty(_Container, structType)
+                    {
+                        Name = property.Name,
+                        Type = property.Type,
+                        ArrayIndex = i,
+                        Size = (int)(endPosition - _Buffer.Position),
+                        _PropertyValuePosition = _Buffer.Position,
+                        _IsBinaryStructMember = true,
+                    };
+
+                    string access = i > 0
+                        ? PropertyDisplay.FormatT3DElementAccess(i.ToString(), _Buffer.Version)
+                        : string.Empty;
+                    values.Add($"{property.Name}{access}={tag.LegacyDeserializeDefaultPropertyValue(tag.Type, deserializeFlags)}");
+                }
+            }
+
+            return string.Join(",", values);
         }
 
         private string LegacyDeserializeDefaultBinaryStructValue(

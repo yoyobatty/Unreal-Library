@@ -55,8 +55,13 @@ namespace UELib.Core
             /// Finds the name for a constant that is read from another class, e.g. Stats.MaxKills.
             /// The byte-code only has its value.
             /// </summary>
-            private string? FindConstant(Token context, string value)
+            private string? FindConstant(Token context, Token constantToken, string value)
             {
+                if (_EnumConstants.TryGetValue(constantToken, out var @enum))
+                {
+                    return $"{@enum.Name}.{value}";
+                }
+
                 var constants = FindClass(context, null) is { } @class
                     ? new UStruct[] { @class }
                         .Concat(@class.EnumerateSuper())
@@ -67,6 +72,16 @@ namespace UELib.Core
                     : null;
 
                 return constants?.Count == 1 ? (string)constants[0].Name : null;
+            }
+
+            internal bool IsAssigned(UProperty property)
+            {
+                Deserialize();
+                return DeserializedTokens.Any(token => token is LetToken { Children: { Count: > 0 } operands }
+                                                       && operands[0] is FieldToken field && field.Object == property
+                                                       || token is LetBoolToken { Children: { Count: > 0 } boolOperands }
+                                                       && boolOperands[0] is BoolVariableToken { Children: { Count: > 0 } variables }
+                                                       && variables[0] is FieldToken boolField && boolField.Object == property);
             }
 
             private bool IsImplicitCast(PrimitiveCastToken token)
@@ -104,6 +119,7 @@ namespace UELib.Core
                             break;
 
                         case LetToken when token.Children.Count > 1:
+                            SetContextEnum(token.Children[1], FindProperty(token.Children[0], null));
                             SetOperand(token.Children[1], FindEnum(token.Children[0], null));
                             SetRequired(token.Children[1],
                                 token.Children[0] is DynamicArrayLengthToken || FindProperty(token.Children[0], null) != null);
@@ -184,6 +200,11 @@ namespace UELib.Core
                     string? name = (call as NativeFunctionToken)?.NativeItem.Name ?? function?.FriendlyName;
                     for (var i = 0; i < arguments.Count; ++i)
                     {
+                        if (i == 1)
+                        {
+                            SetContextEnum(arguments[1], FindProperty(StripByteToInt(arguments[0]), null));
+                        }
+
                         if (i == 1 && leftEnum != null && IsComparison(name) && IsFoldedEnum(arguments[i]))
                         {
                             SetEnum(arguments[i], leftEnum);
@@ -194,6 +215,19 @@ namespace UELib.Core
                     }
 
                     ResolveOperatorCasts(call, function);
+
+                    // UT99 v469 reads the first number on the right side as the type of the left side,
+                    // 4 * W would be done with floats in WinWidth - 4 * W, but not in WinWidth - (4 * W)
+                    if (_Package.Version < 100 && !_Package.IsUnreal227 && arguments.Count > 2
+                        && arguments[1] is PrimitiveCastToken { CastOpCode: CastToken.IntToFloat, Children: { Count: > 0 } number }
+                        && number[0] is FunctionToken { Children: { Count: > 0 } factors } && IsConstantNumber(factors[0])
+                        && (arguments[0] is PrimitiveCastToken left
+                            ? GetCastResult(left.CastOpCode)
+                            : FindTypeName(arguments[0])) is null or "Float")
+                    {
+                        _ParenthesizedTokens.Add(arguments[1]);
+                    }
+
                     return;
                 }
 
@@ -205,16 +239,48 @@ namespace UELib.Core
                 {
                     var parameter = i < parameters?.Count ? parameters[i] : null;
                     SetOperand(arguments[i], FindEnum(parameter));
-                    SetRequired(arguments[i], parameter != null, parameter);
+                    SetRequired(arguments[i], parameter != null || i > 1 && IsUnreal227Conditional(call), parameter);
                 }
             }
 
+            private static Token StripByteToInt(Token token) =>
+                token is PrimitiveCastToken { CastOpCode: CastToken.ByteToInt } && token.Children.Count > 0
+                    ? token.Children[0]
+                    : token;
+
+            /// <summary>
+            /// Finds the enum of a tag that is read from another class, e.g. Canvas.Style = Viewport.Actor.ERenderStyle.STY_Normal
+            /// </summary>
+            private void SetContextEnum(Token token, UProperty? property)
+            {
+                token = StripByteToInt(token);
+                if (property == null || token is not ContextToken || token.Children.Count < 2 || !IsConstantNumber(token.Children[1]))
+                {
+                    return;
+                }
+
+                // Canvas.Style is only a byte, but its name fits with ERenderStyle.
+                string? enumName = FindEnum(property)?.Name;
+                var @enum = FindClass(token.Children[0], null) is { } @class
+                    ? new UStruct[] { @class }
+                        .Concat(@class.EnumerateSuper())
+                        .SelectMany(super => super.EnumerateFields<UEnum>())
+                        .FirstOrDefault(e => enumName != null
+                            ? string.Equals(e.Name, enumName, StringComparison.OrdinalIgnoreCase)
+                            : ((string)e.Name).EndsWith(property.Name, StringComparison.OrdinalIgnoreCase))
+                    : null;
+                if (@enum?.Names != null)
+                {
+                    _EnumConstants[token.Children[1]] = @enum;
+                }
+            }
+
+            private static bool IsConstantNumber(Token token) =>
+                token is IntZeroToken or IntOneToken or IntConstByteToken or IntConstToken or ByteConstToken;
+
             private void SetOperand(Token token, UEnum? @enum, bool isCompared = false)
             {
-                if (token is PrimitiveCastToken { CastOpCode: CastToken.ByteToInt } && token.Children.Count > 0)
-                {
-                    token = token.Children[0];
-                }
+                token = StripByteToInt(token);
 
                 // Any two enums can be compared
                 if (!isCompared || token is ByteConstToken or PrimitiveCastToken or ConditionalToken)
@@ -222,6 +288,9 @@ namespace UELib.Core
                     SetEnum(token, @enum);
                 }
             }
+
+            private bool IsUnreal227Conditional(Token token) =>
+                _Package.IsUnreal227 && token is NativeFunctionToken { NativeItem: { Function: null, ByteToken: 542 } };
 
             private void SetEnum(Token? token, UEnum? @enum)
             {
@@ -322,6 +391,15 @@ namespace UELib.Core
                 }
 
                 var property = FindProperty(token, context);
+                // 'Outer' of a class that is declared 'within' another one
+                if (property is { Name: var name, Outer: UClass { Name: var ownerName } }
+                    && string.Equals(name, "Outer", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(ownerName, "Object", StringComparison.OrdinalIgnoreCase)
+                    && (context ?? FindContainerClass()) is UClass { Within: { } within })
+                {
+                    return within.Linked();
+                }
+
                 if (property is UArrayProperty array)
                 {
                     property = array.InnerProperty;

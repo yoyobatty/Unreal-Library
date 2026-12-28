@@ -693,6 +693,7 @@ namespace UELib
         public IBufferDecoder? Decoder { get; set; }
         public IPackageSerializer? Serializer { get; set; }
 
+        private byte[]? _DecompressedBytes;
         private MemoryStream? _DecompressedData;
 
         /// <summary>
@@ -700,7 +701,40 @@ namespace UELib
         /// </summary>
         public bool IsDecompressed => _DecompressedData != null;
 
-        internal void SetDecompressedData(byte[] data) => _DecompressedData = new MemoryStream(data, false);
+        internal void SetDecompressedData(byte[] data)
+        {
+            _DecompressedBytes = data;
+            _DecompressedData = new MemoryStream(data, false);
+        }
+
+        /// <summary>
+        /// Saves the package without its compression, games can load it like that too.
+        /// </summary>
+        public void SaveDecompressed(string path)
+        {
+            if (_DecompressedBytes == null)
+            {
+                throw new InvalidOperationException("This package isn't compressed.");
+            }
+
+            File.WriteAllBytes(path, _DecompressedBytes);
+        }
+
+        /// <summary>
+        /// Forgets what was read ahead, for when the file has changed.
+        /// </summary>
+        /// <param name="data">the new bytes, a decompressed package isn't read from the file again.</param>
+        public void Refresh(long offset, byte[] data)
+        {
+            if (_DecompressedBytes != null)
+            {
+                Buffer.BlockCopy(data, 0, _DecompressedBytes, (int)offset, data.Length);
+                return;
+            }
+
+            base.Seek(0, SeekOrigin.Begin);
+            base.Flush();
+        }
 
         public override bool CanWrite => _DecompressedData == null && base.CanWrite;
 

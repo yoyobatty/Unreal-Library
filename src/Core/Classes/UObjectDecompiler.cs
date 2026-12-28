@@ -94,6 +94,14 @@ namespace UELib.Core
             && Package.Version >= 100
             && Package.Version < (uint)PackageObjectLegacyVersion.UE3;
 
+        private IEnumerable<UObject> EnumerateSubObjects() =>
+            Package.Objects.Where(obj => obj.Outer == this && obj.IsClassSubObject());
+
+        /// <summary>
+        /// A class can declare objects without using them in any of its properties.
+        /// </summary>
+        internal bool HasSubObjects() => this is UClass && EnumerateSubObjects().Any();
+
         /// <summary>
         /// Decompiles the objects that the last one mentioned, and in turn the ones that those mention.
         /// </summary>
@@ -110,10 +118,32 @@ namespace UELib.Core
             return output;
         }
 
+        /// <summary>
+        /// Whether this is only a copy of an object that a parent class declared.
+        /// </summary>
+        internal bool IsInheritedSubObject()
+        {
+            if (Archetype == null || Package.ImportLinker == null)
+            {
+                return false;
+            }
+
+            if (DeserializationState == 0)
+            {
+                Load();
+            }
+
+            return Properties == null || Properties.Count == 0;
+        }
+
         private static string DecompileSubObject(UObject subObject)
         {
             UDecompilingState.s_inlinedSubObjects![subObject] = true;
             subObject.Load();
+            if (subObject.IsInheritedSubObject())
+            {
+                return string.Empty;
+            }
 
             string objectText = subObject.Decompile().TrimStart('\t', ' ');
             return $"{DecompileSiblingSubObjects()}{UDecompilingState.Tabs}{objectText}\r\n";
@@ -124,7 +154,7 @@ namespace UELib.Core
 
         protected string DecompileProperties()
         {
-            if (Properties == null || Properties.Count == 0)
+            if ((Properties == null || Properties.Count == 0) && !HasSubObjects())
                 return string.Empty;
 
             string output = string.Empty;
@@ -136,8 +166,13 @@ namespace UELib.Core
             try
             {
                 string propertiesText = string.Empty;
-                for (int i = 0; i < Properties.Count; ++i)
+                for (int i = 0; i < (Properties?.Count ?? 0); ++i)
                 {
+                    if (Properties[i].IsInheritedObject())
+                    {
+                        continue;
+                    }
+
                     //output += $"{UDecompilingState.Tabs}// {Properties[i].Type}\r\n";
                     string propertyText = Properties[i].Decompile();
 
@@ -155,7 +190,7 @@ namespace UELib.Core
                         propertyText = propertyText.Insert(nameIndex + Properties[i].Name.Length, PropertyDisplay.FormatT3DElementAccess("0", Package.Version));
                     }
 
-                    if (this is UClass)
+                    if (this is UClass || IsClassDefaultObject())
                     {
                         propertiesText += DecompileSiblingSubObjects();
                     }
@@ -178,7 +213,7 @@ namespace UELib.Core
                 // And the ones that nothing refers to.
                 if (this is UClass)
                 {
-                    foreach (var obj in Package.Objects.Where(obj => obj.Outer == this && obj.IsClassSubObject() && !IsInlined(obj)))
+                    foreach (var obj in EnumerateSubObjects().Where(obj => !IsInlined(obj)))
                     {
                         output += DecompileSubObject(obj);
                     }
@@ -187,6 +222,10 @@ namespace UELib.Core
             finally
             {
                 UDecompilingState.s_inlinedSubObjects = oldState;
+                if (this is UClass || IsClassDefaultObject())
+                {
+                    UDecompilingState.s_siblingSubObjects.Clear();
+                }
             }
 
             return output;

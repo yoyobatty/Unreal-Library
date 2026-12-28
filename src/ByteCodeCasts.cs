@@ -22,6 +22,7 @@ namespace UELib.Core
             };
 
             private readonly HashSet<Token> _ImplicitCasts = new();
+            private readonly HashSet<Token> _ParenthesizedTokens = new();
             private List<UFunction>? _Operators;
 
             private static string? GetCastSource(CastToken cast) => SplitCast(cast)?[0];
@@ -89,6 +90,20 @@ namespace UELib.Core
                     break;
                 }
             }
+
+            /// <summary>
+            /// The compiler goes on with the operator if any of the functions with its name binds tight enough.
+            /// e.g. Unreal 227 has a tighter '&amp;' for rotators, so A * B &amp; C would be A * (B &amp; C) for numbers too.
+            /// </summary>
+            private byte GetLowestPrecedence(string operatorName, byte precedence) =>
+                _Package.ImportLinker == null
+                    ? precedence
+                    : GetOperators()
+                        .Where(other => !other.IsPre() && !other.IsPost()
+                                        && string.Equals(other.FriendlyName, operatorName, StringComparison.OrdinalIgnoreCase))
+                        .Select(other => other.OperPrecedence)
+                        .Append(precedence)
+                        .Min();
 
             private bool IsPreferredOperator(UFunction function, List<Token> operands, PrimitiveCastToken[] droppedCasts)
             {
@@ -180,7 +195,8 @@ namespace UELib.Core
                 if (!s_automaticCasts.Contains(cast))
                 {
                     return parameter.PropertyFlags.HasFlag(PropertyFlag.CoerceParm)
-                        ? 101
+                        // 227 can compare anything as a bool, but only does that if nothing else fits.
+                        ? parameter.Package.IsUnreal227 ? 105 : 101
                         : int.MaxValue;
                 }
 
@@ -307,14 +323,14 @@ namespace UELib.Core
             private static byte GetPrecedence(FunctionToken call) => call switch
             {
                 NativeFunctionToken native => native.NativeItem.OperPrecedence,
-                FinalFunctionToken final => final.Function.OperPrecedence,
+                FinalFunctionToken final => final.LinkedFunction.OperPrecedence,
                 _ => 0
             };
 
             private static bool IsInfixOperator(FunctionToken call) => call switch
             {
                 NativeFunctionToken native => native.NativeItem.Type == FunctionType.Operator,
-                FinalFunctionToken final => final.Function.IsOperator() && !final.Function.IsPre() && !final.Function.IsPost(),
+                FinalFunctionToken final => final.LinkedFunction.IsOperator() && !final.LinkedFunction.IsPre() && !final.LinkedFunction.IsPost(),
                 _ => false
             };
         }

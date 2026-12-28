@@ -87,18 +87,65 @@ namespace UELib.Core
         {
             var supers = new HashSet<UStruct>(EnumerateSuper()) { this };
 
-            return GetTypeClasses(this)
+            return Package.ImportLinker!.GetTypeClasses(this)
                 .Where(other => !supers.Contains(other)
-                                // Two classes that depend on each other would hang the compiler
-                                && !(GetTypeClasses(other).Contains(this)
-                                     && string.CompareOrdinal(other.Name, Name) < 0))
+                                // The compiler hangs if classes depend on each other in a circle
+                                && (IsBefore(other, this) || !DependsOn(other, this)))
                 .OrderBy(other => (string)other.Name, StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// An order that every class agrees on, with the parent classes first.
+        /// </summary>
+        private static bool IsBefore(UClass a, UClass b)
+        {
+            int depthA = a.EnumerateSuper().Count();
+            int depthB = b.EnumerateSuper().Count();
+
+            return depthA != depthB
+                ? depthA < depthB
+                : string.CompareOrdinal(a.Name, b.Name) > 0;
+        }
+
+        /// <summary>
+        /// Whether the compiler ends up at the other class when it has to compile this one first.
+        /// </summary>
+        private static bool DependsOn(UClass @class, UClass other)
+        {
+            var visited = new HashSet<UClass>();
+            var pending = new Stack<UClass>();
+            pending.Push(@class);
+            while (pending.Count > 0)
+            {
+                var next = pending.Pop();
+                if (next == other)
+                {
+                    return true;
+                }
+
+                if (!visited.Add(next))
+                {
+                    continue;
+                }
+
+                foreach (var type in @class.Package.ImportLinker!.GetTypeClasses(next))
+                {
+                    pending.Push(type);
+                }
+
+                if (next.Super is UClass { ExportTable: not null } super)
+                {
+                    pending.Push(super);
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
         /// All classes in this package with a struct or enum that is used by a variable of the class.
         /// </summary>
-        private static HashSet<UClass> GetTypeClasses(UClass @class)
+        internal static HashSet<UClass> FindTypeClasses(UClass @class)
         {
             var classes = new HashSet<UClass>();
             var pending = new Stack<UStruct>();
@@ -179,6 +226,38 @@ namespace UELib.Core
 #endif
             string rules = FormatFlags().Replace("\t", UnrealConfig.Indention);
             return output + (string.IsNullOrEmpty(rules) ? ";" : rules);
+        }
+
+        /// <summary>
+        /// The compiler of UE3 starts with the categories of the parent class, and adds the ones in the source to those.
+        /// </summary>
+        private IList<int> GetOwnCategories(IList<int> categories, Func<UClass, IList<int>?> selector)
+        {
+            if (categories == null
+                || Package.ImportLinker == null
+                || Package.Version < (uint)PackageObjectLegacyVersion.UE3
+                || (Super as UClass).Linked() is not { } super)
+            {
+                return categories!;
+            }
+
+            var inherited = selector(super)?
+                .Select(index => (string)super.Package.Names[index].Name)
+                .ToList() ?? new List<string>();
+
+            return categories
+                .Where(index =>
+                {
+                    int i = inherited.FindIndex(name => string.Equals(name, Package.Names[index].Name, StringComparison.OrdinalIgnoreCase));
+                    if (i == -1)
+                    {
+                        return true;
+                    }
+
+                    inherited.RemoveAt(i);
+                    return false;
+                })
+                .ToList();
         }
 
         private string FormatNameGroup(string groupName, IList<int> enumerableList)
@@ -271,7 +350,6 @@ namespace UELib.Core
                 output += "\r\n\tnativereplication";
             }
 
-            // BTClient.Menu.uc has Config(ClientBtimes) and this flag is not true???
             if ((ClassFlags & (uint)Flags.ClassFlags.Config) != 0)
             {
                 string inner = ConfigName;
@@ -281,6 +359,16 @@ namespace UELib.Core
                     output += "\r\n\tconfig";
                 }
                 else output += $"\r\n\tconfig({inner})";
+            }
+            // The flag needs a config variable, a class without one can still pick the file for its subclasses.
+            else if (Super.Linked() is UClass { ConfigName: not null } superClass
+                     && ConfigName != null
+                     && Package.Build.Generation <= BuildGeneration.UE2_5
+                     && ConfigName != superClass.ConfigName
+                     && !ConfigName.IsNone()
+                     && !superClass.ConfigName.IsNone())
+            {
+                output += $"\r\n\tconfig({ConfigName})";
             }
 
             if ((ClassFlags & (uint)Flags.ClassFlags.ParseConfig) != 0)
@@ -442,14 +530,17 @@ namespace UELib.Core
             //    }
             //}
 
-            if (Package.ImportLinker != null && Package.Version < (uint)PackageObjectLegacyVersion.UE3)
+            if (Package.ImportLinker != null
+                && Package.Version < (uint)PackageObjectLegacyVersion.UE3
+                // The compiler of Unreal 2 doesn't know the word
+                && Package.Build.Name is not (UnrealPackage.GameBuild.BuildName.Unreal2 or UnrealPackage.GameBuild.BuildName.Unreal2XMP))
             {
                 output = EnumerateTypeDependencies()
                     .Aggregate(output, (current, dependency) => $"{current}\r\n\tdependson({dependency.Name})");
             }
 
             output += FormatNameGroup("dontsortcategories", DontSortCategories);
-            output += FormatNameGroup("hidecategories", HideCategories);
+            output += FormatNameGroup("hidecategories", GetOwnCategories(HideCategories, super => super.HideCategories));
             // TODO: Decompile ShowCategories (but this is not possible without traversing the super chain)
 
 #if DNF

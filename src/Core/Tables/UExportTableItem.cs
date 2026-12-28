@@ -334,17 +334,17 @@ namespace UELib
         }
 
         /// <summary>
+        /// The 227 patch of Unreal saves which object another one was copied from, but only if it has this flag.
+        /// </summary>
+        private bool HasUnreal227Archetype(IUnrealStream stream) =>
+            stream.Package.IsUnreal227 && (ObjectFlags & 0x100) != 0;
+
+        /// <summary>
         /// Deserializes the export from a stream.
         /// 
         /// For UE4 see: <seealso cref="UELib.Branch.UE4.PackageSerializerUE4.Serialize(IUnrealStream, UExportTableItem)"/>
         /// </summary>
         /// <param name="stream">The input stream</param>
-        /// <summary>
-        /// The 227 patch of Unreal saves which object another one was copied from, but only if it has this flag.
-        /// </summary>
-        private bool HasUnreal227Archetype(IUnrealStream stream) =>
-            stream.Version == 69 && stream.LicenseeVersion == 227 && (ObjectFlags & 0x100) != 0;
-
         public void Deserialize(IUnrealStream stream)
         {
             stream.Read(out _ClassIndex);

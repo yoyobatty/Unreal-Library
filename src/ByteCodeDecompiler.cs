@@ -127,6 +127,7 @@ namespace UELib.Core
                 _Statements.Clear();
                 _EnumConstants.Clear();
                 _ImplicitCasts.Clear();
+                _ParenthesizedTokens.Clear();
                 _RequiredTypes.Clear();
                 _HasResolvedEnums = false;
                 ScriptPosition = 0;
@@ -237,12 +238,14 @@ namespace UELib.Core
                 token.StoragePosition = (int)(_Buffer.Position - _Container.ScriptOffset - 1);
                 var parentToken = _ParentToken;
                 token.Parent = parentToken;
-                if (token is not DebugInfoToken)
+                // Unreal 2 puts line numbers inside of expressions as well, nothing else has to know about those.
+                bool isInnerLineNumber = token is LineNumberToken && parentToken != null;
+                if (token is not DebugInfoToken && !isInnerLineNumber)
                 {
                     parentToken?.Children.Add(token);
                 }
 
-                _ParentToken = token;
+                _ParentToken = isInnerLineNumber ? parentToken : token;
                 try
                 {
                     token.Deserialize(_Buffer);
@@ -856,7 +859,8 @@ namespace UELib.Core
                 var output = new StringBuilder();
                 // A state can have more than one label in the same spot
                 int labelIndex;
-                while ((labelIndex = _TempLabels.FindIndex((l) => l.entry.Position == token.Position)) != -1)
+                // The label table has the last label first.
+                while ((labelIndex = _TempLabels.FindLastIndex((l) => l.entry.Position == token.Position)) != -1)
                 {
                     var labelEntry = _TempLabels[labelIndex].entry;
                     bool isStateLabel = !IsJumpLabel(labelEntry);

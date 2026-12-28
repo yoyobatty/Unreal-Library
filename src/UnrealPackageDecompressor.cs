@@ -13,8 +13,10 @@ namespace UELib
     public static class UnrealPackageDecompressor
     {
         /// <returns>the whole package without compression, or null if we don't know the compression that it uses.</returns>
-        public static byte[]? Decompress(IUnrealStream stream, IList<CompressedChunk> chunks, CompressionFlags flags)
+        internal static byte[]? Decompress(IUnrealStream stream, in UnrealPackage.PackageFileSummary summary)
         {
+            var chunks = summary.CompressedChunks;
+            var flags = (CompressionFlags)summary.CompressionFlags;
             if (flags != CompressionFlags.ZLO && flags != CompressionFlags.ZLIB)
             {
                 return null;
@@ -24,20 +26,22 @@ namespace UELib
             var data = new byte[chunks.Max(chunk => chunk.UncompressedOffset + chunk.UncompressedSize)];
 
             // Everything before the first chunk isn't compressed
+            var header = new byte[chunks.Min(chunk => chunk.CompressedOffset)];
             stream.Seek(0, SeekOrigin.Begin);
-            ReadExactly(stream, data, 0, (int)headerSize);
+            ReadExactly(stream, header, 0, header.Length);
+            WriteHeader(summary, header, data, (int)headerSize);
 
             foreach (var chunk in chunks)
             {
                 stream.Seek(chunk.CompressedOffset, SeekOrigin.Begin);
-                stream.ReadStruct(out CompressedChunkHeader header);
-                if (header.Tag != UnrealPackage.Signature || header.Summary.UncompressedSize != chunk.UncompressedSize)
+                stream.ReadStruct(out CompressedChunkHeader chunkHeader);
+                if (chunkHeader.Tag != UnrealPackage.Signature || chunkHeader.Summary.UncompressedSize != chunk.UncompressedSize)
                 {
                     return null;
                 }
 
                 var offset = (int)chunk.UncompressedOffset;
-                foreach (var block in header.Chunks)
+                foreach (var block in chunkHeader.Chunks)
                 {
                     var input = new byte[block.CompressedSize];
                     ReadExactly(stream, input, 0, input.Length);
@@ -55,6 +59,25 @@ namespace UELib
             }
 
             return data;
+        }
+
+        /// <summary>
+        /// Copies the header without the list of chunks, so that the game sees a normal package if this gets saved.
+        /// </summary>
+        private static void WriteHeader(in UnrealPackage.PackageFileSummary summary, byte[] header, byte[] data, int headerSize)
+        {
+            var flagsOffset = (int)summary.CompressionFlagsOffset;
+            var chunksEnd = (int)summary.CompressedChunksEndOffset;
+
+            // No flags, and no chunks
+            int restOffset = flagsOffset + sizeof(uint) + sizeof(int);
+            Buffer.BlockCopy(header, 0, data, 0, flagsOffset);
+            Buffer.BlockCopy(header, chunksEnd, data, restOffset,
+                Math.Min(header.Length - chunksEnd, headerSize - restOffset));
+
+            const uint storeCompressed = 0x02000000U;
+            uint packageFlags = BitConverter.ToUInt32(header, (int)summary.PackageFlagsOffset) & ~storeCompressed;
+            BitConverter.GetBytes(packageFlags).CopyTo(data, (int)summary.PackageFlagsOffset);
         }
 
         private static void ReadExactly(IUnrealStream stream, byte[] buffer, int index, int count)

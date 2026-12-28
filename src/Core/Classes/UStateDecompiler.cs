@@ -79,11 +79,39 @@ namespace UELib.Core
         {
             "Spawned", "Destroyed", "GainedChild", "LostChild", "Probe4", "Probe5", "Trigger", "UnTrigger", "Timer",
             "HitWall", "Falling", "Landed", "ZoneChange", "Touch", "UnTouch", "Bump", "BeginState", "EndState",
-            "BaseChange", "Attach", "Detach", "ActorEntered", "ActorLeaving", "KillCredit", "AnimEnd", "EndedRotation",
-            "InterpolateEnd", "EncroachingOn", "EncroachedBy", "FootZoneChange", "HeadZoneChange", "PainTimer",
-            "SpeechTimer", "MayFall", "Probe34", "Die", "Tick", "PlayerTick", "Expired", "Probe39", "SeePlayer",
-            "EnemyNotVisible", "HearNoise", "UpdateEyeHeight", "SeeMonster", "SeeFriend", "SpecialHandling",
-            "BotDesireability"
+            "BaseChange", "Attach", "Detach", "ActorEntered", "ActorLeaving", "KillCredit", "AnimEnd",
+            "EndedRotation", "InterpolateEnd", "EncroachingOn", "EncroachedBy", "FootZoneChange", "HeadZoneChange",
+            "PainTimer", "SpeechTimer", "MayFall", "Probe34", "Die", "Tick", "PlayerTick", "Expired", "Probe39",
+            "SeePlayer", "EnemyNotVisible", "HearNoise", "UpdateEyeHeight", "SeeMonster", "SeeFriend",
+            "SpecialHandling", "BotDesireability", "Probe48", "Probe49", "Probe50", "Probe51", "Probe52", "Probe53",
+            "Probe54", "Probe55", "Probe56", "Probe57", "Probe58", "Probe59", "Probe60", "Probe61", "Probe62", "All"
+        };
+
+        private static readonly string[] s_probeNamesUnreal227 =
+        {
+            "Spawned", "Destroyed", "GainedChild", "LostChild", "OwnerChanged", "Probe5", "Trigger", "UnTrigger",
+            "Timer", "HitWall", "Falling", "Landed", "ZoneChange", "Touch", "UnTouch", "Bump", "BeginState",
+            "EndState", "BaseChange", "Attach", "Detach", "ActorEntered", "ActorLeaving", "KillCredit", "AnimEnd",
+            "EndedRotation", "InterpolateEnd", "EncroachingOn", "EncroachedBy", "FootZoneChange", "HeadZoneChange",
+            "PainTimer", "SpeechTimer", "MayFall", "RanInto", "Die", "Tick", "PlayerTick", "Expired", "Probe39",
+            "SeePlayer", "EnemyNotVisible", "HearNoise", "UpdateEyeHeight", "SeeMonster", "SeeFriend",
+            "SpecialHandling", "BotDesireability", "PhysicsImpact", "Probe49", "Probe50", "Probe51", "Probe52",
+            "Probe53", "Probe54", "Probe55", "Probe56", "Probe57", "Probe58", "Probe59", "Probe60", "Probe61",
+            "Probe62", "All"
+        };
+
+        private static readonly string[] s_probeNamesUnreal2 =
+        {
+            "Destroyed", "Constructed", "BeginState", "EndState", "GainedChild", "LostChild", "Trigger", "UnTrigger",
+            "Timer", "HitWall", "BeginFalling", "Landed", "PhysicsVolumeChange", "Touch", "UnTouch", "Bump",
+            "BaseChange", "Attach", "Detach", "ActorEntered", "ActorLeaving", "AnimEnd", "EndedRotation",
+            "EncroachingOn", "EncroachedBy", "HeadVolumeChange", "Tick", "PlayerTick", "ActorRangeTransition",
+            "AIHearSound", "EnemyNotVisible", "EnemyInMeleeRange", "EnemyNotInMeleeRange", "EnemyInLeapRange",
+            "EnemyInvalid", "EnemyRangeTransition", "HearNoise", "MayFall", "NotifyBump", "NotifyPhysicsVolumeChange",
+            "NotifyHeadVolumeChange", "NotifyLanded", "NotifyHitWall", "SeeEnemy", "SeeFriend", "SeeOther",
+            "SeeAlertFriend", "SpecialHandling", "UpdateEyeHeight", "Probe49", "Probe50", "Probe51", "Probe52",
+            "Probe53", "Probe54", "Probe55", "Probe56", "Probe57", "Probe58", "Probe59", "Probe60", "Probe61",
+            "Probe62", "All"
         };
 
         private static readonly string[] s_probeNamesUE2 =
@@ -100,6 +128,21 @@ namespace UELib.Core
             "PhysicsChangedFor", "ActorEnteredVolume", "ActorLeavingVolume", "PrepareForMove", "All"
         };
 
+        private static readonly string[] s_probeNamesUT3 =
+        {
+            "UnusedProbe0", "Destroyed", "GainedChild", "LostChild", "UnusedProbe4", "UnusedProbe5", "Trigger",
+            "UnTrigger", "Timer", "HitWall", "Falling", "Landed", "PhysicsVolumeChange", "Touch", "UnTouch", "Bump",
+            "BeginState", "EndState", "BaseChange", "Attach", "Detach", "UnusedProbe21", "UnusedProbe22",
+            "UnusedProbe23", "UnusedProbe24", "UnusedProbe25", "UnusedProbe26", "EncroachingOn", "EncroachedBy",
+            "PoppedState", "HeadVolumeChange", "PostTouch", "PawnEnteredVolume", "MayFall", "PushedState",
+            "PawnLeavingVolume", "Tick", "PlayerTick", "ModifyVelocity", "UnusedProbe39", "SeePlayer",
+            "EnemyNotVisible", "HearNoise", "UpdateEyeHeight", "SeeMonster", "UnusedProbe45", "SpecialHandling",
+            "BotDesireability", "NotifyBump", "NotifyPhysicsVolumeChange", "UnusedProbe50",
+            "NotifyHeadVolumeChange", "NotifyLanded", "NotifyHitWall", "UnusedProbe54", "PreBeginPlay",
+            "UnusedProbe56", "PostBeginPlay", "UnusedProbe58", "PhysicsChangedFor", "ActorEnteredVolume",
+            "ActorLeavingVolume", "UnusedProbe62", "All"
+        };
+
         private string FormatIgnores()
         {
             if (IgnoreMask == ulong.MaxValue)
@@ -108,15 +151,26 @@ namespace UELib.Core
             }
 
             var ignoredFunctions = EnumerateFields<UFunction>()
-                                   .Where(field => !field.FunctionFlags.HasFlag(FunctionFlag.Defined))
+                                   .Where(field => !field.FunctionFlags.HasFlag(FunctionFlag.Defined) && CanIgnore(field))
                                    .Select(field => (string)field.Name)
                                    .ToList();
 
             // The events that the engine checks for only have a bit
-            if (Package.Version < (uint)PackageObjectLegacyVersion.UE3)
+            bool isUT3 = Package.Build.Name == UnrealPackage.GameBuild.BuildName.UT3;
+            if (Package.Version < (uint)PackageObjectLegacyVersion.UE3 || isUT3)
             {
-                string[] probeNames = Package.Version < 100 ? s_probeNamesUE1 : s_probeNamesUE2;
-                ignoredFunctions.InsertRange(0, probeNames.Where((_, i) => (IgnoreMask & (1UL << i)) == 0));
+                string[] probeNames = Package switch
+                {
+                    { IsUnreal227: true } => s_probeNamesUnreal227,
+                    { Version: < 100 } => s_probeNamesUE1,
+                    { Build.Name: UnrealPackage.GameBuild.BuildName.Unreal2 or UnrealPackage.GameBuild.BuildName.Unreal2XMP } => s_probeNamesUnreal2,
+                    _ => isUT3 ? s_probeNamesUT3 : s_probeNamesUE2
+                };
+                ignoredFunctions = probeNames
+                    .Where((_, i) => (IgnoreMask & (1UL << i)) == 0)
+                    .Concat(ignoredFunctions)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
             }
 
             if (ignoredFunctions.Count == 0)
@@ -141,13 +195,24 @@ namespace UELib.Core
             return output;
         }
 
+        /// <summary>
+        /// The compiler only takes the functions of the class for 'ignores', and not those of another state.
+        /// </summary>
+        private bool CanIgnore(UFunction function) =>
+            Package.ImportLinker == null
+            || Outer is not UClass @class
+            || new UStruct[] { @class }
+                .Concat(@class.EnumerateSuper())
+                .SelectMany(super => super.EnumerateFields<UFunction>())
+                .Any(field => string.Equals(field.Name, function.Name, StringComparison.OrdinalIgnoreCase));
+
         protected string FormatFunctions()
         {
             // Remove functions from parent state, e.g. when overriding states.
             var definedFunctions = GetType() == typeof(UState)
                 ? EnumerateFields<UFunction>()
                     // A function without a body, e.g. `function Bump(Actor Other);`, is not in the 'ignores' of a state without any.
-                    .Where(field => field.FunctionFlags.HasFlag(FunctionFlag.Defined) || IgnoreMask == ulong.MaxValue)
+                    .Where(field => field.FunctionFlags.HasFlag(FunctionFlag.Defined) || IgnoreMask == ulong.MaxValue || !CanIgnore(field))
                 : EnumerateFields<UFunction>();
 
             var output = string.Empty;
