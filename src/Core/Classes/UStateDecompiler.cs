@@ -105,7 +105,8 @@ namespace UELib.Core
             // Remove functions from parent state, e.g. when overriding states.
             var definedFunctions = GetType() == typeof(UState)
                 ? EnumerateFields<UFunction>()
-                    .Where(field => field.FunctionFlags.HasFlag(FunctionFlag.Defined))
+                    // A function without a body, e.g. `function Bump(Actor Other);`, is not in the 'ignores' of a state without any.
+                    .Where(field => field.FunctionFlags.HasFlag(FunctionFlag.Defined) || IgnoreMask == ulong.MaxValue)
                 : EnumerateFields<UFunction>();
 
             var output = string.Empty;
