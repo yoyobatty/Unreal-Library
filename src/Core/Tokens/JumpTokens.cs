@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UELib.Branch;
 using UELib.ObjectModel.Annotations;
 using UELib.Tokens;
@@ -115,12 +116,18 @@ namespace UELib.Core
 
                 protected void SetEndComment()
                 {
-                    Decompiler.PreComment = $"// End:0x{CodeOffset:X2}";
+                    if (UnrealConfig.ShowDecompilerNotes)
+                    {
+                        Decompiler.PreComment = $"// End:0x{CodeOffset:X2}";
+                    }
                 }
 
                 private void SetStatementComment(string statement)
                 {
-                    Decompiler.PreComment = $"// [{statement}]";
+                    if (UnrealConfig.ShowDecompilerNotes)
+                    {
+                        Decompiler.PreComment = $"// [{statement}]";
+                    }
                 }
 
                 /// <summary>
@@ -160,6 +167,30 @@ namespace UELib.Core
                         LinkedIfNest.HasElseNest = null;
                     }
 
+                    int switchEnd = Decompiler.FindSwitchEnd(this);
+                    if (switchEnd == CodeOffset)
+                    {
+                        NoJumpLabel();
+                        SetEndComment();
+                        Decompiler._Nester.TryAddNestEnd(NestManager.Nest.NestType.Switch, switchEnd);
+                        Decompiler._CanAddSemicolon = true;
+                        return "break";
+                    }
+
+                    string loopOutput = Decompiler.DecompileLoopJump(this, tempLinkedIf != null && IsEndOfIf());
+                    if (loopOutput != null)
+                    {
+                        if (loopOutput == string.Empty)
+                        {
+                            return loopOutput;
+                        }
+
+                        NoJumpLabel();
+                        SetEndComment();
+                        Decompiler._CanAddSemicolon = true;
+                        return loopOutput;
+                    }
+
                     // Break offset!
                     if (CodeOffset >= Position)
                     {
@@ -167,13 +198,15 @@ namespace UELib.Core
                             //==================We're inside a Case and at the end of it!
                             || JumpsOutOfSwitch() && Decompiler.IsInNest(NestManager.Nest.NestType.Case) != null
                             //==================We're inside a Default and at the end of it!
-                            || Decompiler.IsInNest(NestManager.Nest.NestType.Default) != null)
+                            || (Decompiler.IsInNest(NestManager.Nest.NestType.Default) != null
+                                // A default without a 'break' also ends along with the 'if' that the switch is in
+                                && !(tempLinkedIf != null && IsEndOfIf())))
                         {
                             NoJumpLabel();
                             SetEndComment();
                             // 'break' CodeOffset sits at the end of the switch,
                             // check that it doesn't exist already and add it
-                            int switchEnd = Decompiler.IsInNest(NestManager.Nest.NestType.Default) != null
+                            switchEnd = Decompiler.IsInNest(NestManager.Nest.NestType.Default) != null
                                 ? Position + Size
                                 : CodeOffset;
                             Decompiler._Nester.TryAddNestEnd(NestManager.Nest.NestType.Switch, switchEnd);
@@ -199,7 +232,7 @@ namespace UELib.Core
                                 return "break";
                             }
 
-                            if (Decompiler.TokenAt(CodeOffset) is IteratorNextToken)
+                            if (Decompiler.TokenAt(CodeOffset) is IteratorNextToken && !(tempLinkedIf != null && IsEndOfIf()))
                             {
                                 NoJumpLabel();
                                 SetEndComment();
@@ -208,7 +241,8 @@ namespace UELib.Core
                             }
                         }
 
-                        if (Decompiler.IsWithinNest(NestManager.Nest.NestType.Loop)?.Creator is JumpToken destJump)
+                        if (Decompiler.IsWithinNest(NestManager.Nest.NestType.Loop)?.Creator is JumpToken destJump
+                            && Decompiler.FindLoop(destJump) == null)
                         {
                             if (CodeOffset + 10 == destJump.CodeOffset)
                             {
@@ -221,6 +255,12 @@ namespace UELib.Core
                                 SetStatementComment("Explicit Break");
                                 goto gotoJump;
                             }
+                        }
+
+                        // if(condition) goto Label;
+                        if (tempLinkedIf != null && IsOnlyStatementOfIf())
+                        {
+                            goto gotoJump;
                         }
 
                         if (tempLinkedIf != null)
@@ -275,9 +315,39 @@ namespace UELib.Core
                         return "";
                     }
 
+                    // It couldn't be written as an 'else', but a 'continue' does the same.
+                    loopOutput = Decompiler.DecompileLoopJump(this, false);
+                    if (!string.IsNullOrEmpty(loopOutput))
+                    {
+                        NoJumpLabel();
+                        Decompiler._CanAddSemicolon = true;
+                        return loopOutput;
+                    }
+
                     // This is an implicit GoToToken.
                     Decompiler._CanAddSemicolon = true;
                     return $"goto {UDecompilingState.OffsetLabelName(CodeOffset)}";
+                }
+
+                private bool IsOnlyStatementOfIf()
+                {
+                    var ifToken = LinkedIfNest.Creator;
+                    return ifToken.Position + ifToken.Size == Position;
+                }
+
+                /// <summary>
+                /// Whether the jump skips over the else part of the 'if' that it is linked to, instead of e.g. a 'continue'
+                /// </summary>
+                private bool IsEndOfIf()
+                {
+                    if (IsOnlyStatementOfIf())
+                    {
+                        return false;
+                    }
+
+                    return !Decompiler._Nester.Nests.Any(nest => nest is NestManager.NestEnd
+                                                                 && CodeOffset > nest.Position
+                                                                 && LinkedIfNest.Creator != nest.Creator);
                 }
 
                 public bool JumpsOutOfSwitch()
@@ -366,12 +436,21 @@ namespace UELib.Core
                 {
                     string condition = DecompileNext();
 
+                    var loop = Decompiler.FindLoop(this);
+                    if (loop != null)
+                    {
+                        SetEndComment();
+                        return Decompiler.DecompileLoop(loop, condition);
+                    }
+
                     // Check if we are jumping to the start of a JumpIfNot token.
                     // if true, we can assume that this (If) statement is contained within a loop.
                     IsLoop = false;
                     for (int i = Decompiler.CurrentTokenIndex + 1; i < Decompiler.DeserializedTokens.Count; ++i)
                     {
-                        if (Decompiler.DeserializedTokens[i] is JumpToken jt && jt.CodeOffset == Position)
+                        if (Decompiler.DeserializedTokens[i] is JumpToken jt && jt.CodeOffset == Position
+                            // The end of a 'do' that starts with this 'if'
+                            && !(jt is JumpIfNotToken until && Decompiler.FindLoop(until) != null))
                         {
                             IsLoop = true;
                             break;
@@ -379,7 +458,7 @@ namespace UELib.Core
                     }
 
                     SetEndComment();
-                    if (IsLoop)
+                    if (IsLoop && UnrealConfig.ShowDecompilerNotes)
                     {
                         Decompiler.PreComment += " [Loop If]";
                     }
@@ -587,7 +666,11 @@ namespace UELib.Core
 
                     Decompiler._Nester.AddNestBegin(NestManager.Nest.NestType.Default, Position, this);
                     Decompiler._CanAddSemicolon = false;
-                    return "default:";
+
+                    // The compiler adds one to every switch.
+                    return Decompiler.IsEmptyDefault(this)
+                        ? string.Empty
+                        : "default:";
                 }
             }
 
@@ -745,6 +828,15 @@ namespace UELib.Core
             {
                 public override string Decompile()
                 {
+                    // The compiler puts one at the end of every state.
+                    var nextToken = Decompiler.DeserializedTokens
+                        .Skip(Decompiler.CurrentTokenIndex + 1)
+                        .FirstOrDefault(t => t is not NothingToken);
+                    if (nextToken is EndOfScriptToken or LabelTableToken)
+                    {
+                        return string.Empty;
+                    }
+
                     Decompiler._CanAddSemicolon = true;
                     return "stop";
                 }

@@ -2803,6 +2803,12 @@ namespace UELib
 
         public NativesTablePackage NTLPackage;
 
+        /// <summary>
+        /// Optional, finds the objects behind the imports of this package.
+        /// Has to be assigned before <see cref="InitializePackage"/>
+        /// </summary>
+        public UnrealImportLinker? ImportLinker { get; set; }
+
         [Obsolete("See UPackageStream.Decoder", true)]
         public IBufferDecoder Decoder;
 
@@ -4104,6 +4110,8 @@ namespace UELib
                 Objects = null;
             }
 
+            ImportLinker?.Dispose();
+            ImportLinker = null;
             Stream?.Dispose();
         }
 

@@ -39,7 +39,7 @@ namespace UELib.Core
         /// <inheritdoc/>
         public override string GetFriendlyType()
         {
-            return Struct != null ? Struct.GetFriendlyType() : "@NULL";
+            return Struct != null ? FormatTypeName(Struct) : "@NULL";
         }
 
         // Backported code from another branch with a rewritten version of UDefaultProperty.

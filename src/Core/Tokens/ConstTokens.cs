@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Globalization;
+using UELib.Branch;
 using UELib.ObjectModel.Annotations;
 using UELib.Tokens;
 using UELib.UnrealScript;
@@ -121,6 +122,11 @@ namespace UELib.Core
 
                 public override string Decompile()
                 {
+                    if (Package.ImportLinker != null)
+                    {
+                        return Decompiler.GetEnumTag(this) ?? PropertyDisplay.FormatLiteral(Value);
+                    }
+
                     if (FieldToken.LastField != null)
                         switch (FieldToken.LastField.Outer.Name + FieldToken.LastField.Name)
                         {
@@ -192,6 +198,15 @@ namespace UELib.Core
 
                 public override string Decompile()
                 {
+                    // The compiler reads a package such as '2K4Menus' as a number, but it can find the object by its name alone.
+                    if (ObjectRef != null
+                        && Package.ImportLinker != null
+                        && Package.Version < (uint)PackageObjectLegacyVersion.UE3
+                        && char.IsDigit(ObjectRef.GetReferencePath().Split('\'')[1][0]))
+                    {
+                        return $"{ObjectRef.GetReferencePath().Split('\'')[0]}'{ObjectRef.Name}'";
+                    }
+
                     return PropertyDisplay.FormatLiteral(ObjectRef);
                 }
             }

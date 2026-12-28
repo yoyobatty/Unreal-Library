@@ -408,7 +408,7 @@ namespace UELib.Core
             {
                 foreach (var field in super.EnumerateFields<T>())
                 {
-                    if (field.Name == name)
+                    if (string.Equals(field.Name, name, StringComparison.OrdinalIgnoreCase))
                     {
                         return field;
                     }

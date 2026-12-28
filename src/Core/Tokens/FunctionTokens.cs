@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Text;
 using UELib.Branch;
+using UELib.Flags;
 using UELib.ObjectModel.Annotations;
 using UELib.Tokens;
 
@@ -43,6 +44,10 @@ namespace UELib.Core
                 {
                     switch (t)
                     {
+                        // The right side of && and ||
+                        case SkipToken when t.Children.Count > 0:
+                            return GetInfixOperPrecedence(t.Children[0]);
+
                         case NativeFunctionToken token when token.NativeItem.Type == FunctionType.Operator:
                             return token.NativeItem.OperPrecedence;
 
@@ -56,16 +61,17 @@ namespace UELib.Core
                     }
                 }
 
-                private static string PrecedenceToken(Token t, byte parentPrecedence)
+                private static string PrecedenceToken(Token t, byte parentPrecedence, bool isRightOperand = false)
                 {
-                    if (!(t is FunctionToken))
+                    if (!(t is FunctionToken or SkipToken))
                         return t.Decompile();
 
                     byte childPrecedence = GetInfixOperPrecedence(t);
                     if (childPrecedence == 0)
                         return t.Decompile();
 
-                    return childPrecedence > parentPrecedence
+                    // Operators go from left to right, e.g. A - (B - C)
+                    return childPrecedence > parentPrecedence || (isRightOperand && childPrecedence == parentPrecedence)
                         ? $"({t.Decompile()})"
                         : t.Decompile();
                 }
@@ -109,7 +115,7 @@ namespace UELib.Core
                 protected string DecompileOperator(string operatorName, byte operPrecedence = byte.MaxValue)
                 {
                     var output =
-                        $"{PrecedenceToken(NextToken(), operPrecedence)} {operatorName} {PrecedenceToken(NextToken(), operPrecedence)}";
+                        $"{PrecedenceToken(NextToken(), operPrecedence)} {operatorName} {PrecedenceToken(NextToken(), operPrecedence, true)}";
                     AssertSkipCurrentToken<EndFunctionParmsToken>();
                     return output;
                 }
@@ -149,7 +155,7 @@ namespace UELib.Core
                     {
                     next:
                         var t = NextToken();
-                        tokens.Add(Tuple.Create(t, t.Decompile()));
+                        tokens.Add(Tuple.Create(t, Decompiler.FormatEnumCast(t, t.Decompile())));
                         if (!(t is EndFunctionParmsToken))
                             goto next;
                     }
@@ -222,7 +228,13 @@ namespace UELib.Core
                     else
                     {
                         // Calling Super??.
-                        if (Function.Name == Decompiler._Container.Name && !Decompiler._IsWithinClassContext)
+                        bool isOtherObject = Parent is ContextToken && Parent.Children.IndexOf(this) == 1;
+                        // The compiler only skips the lookup by name for a final function, or if it was told to with 'super'
+                        bool isSuper = Package.ImportLinker != null
+                                       && Function.Linked() is { ExportTable: not null } linkedFunction
+                                       && !linkedFunction.FunctionFlags.HasFlag(FunctionFlag.Final)
+                                       && !linkedFunction.FunctionFlags.HasFlag(FunctionFlag.Private);
+                        if ((isSuper || Function.Name == Decompiler._Container.Name) && !Decompiler._IsWithinClassContext && !isOtherObject)
                         {
                             output = "super";
 
@@ -338,7 +350,24 @@ namespace UELib.Core
             [ExprToken(ExprToken.NativeFunction)]
             public class NativeFunctionToken : FunctionToken
             {
-                public NativeTableItem NativeItem;
+                private NativeTableItem _NativeItem;
+                private bool _IsLinked;
+
+                public NativeTableItem NativeItem
+                {
+                    get
+                    {
+                        // The packages may still be loading when the token is created, so look it up as late as possible.
+                        if (!_IsLinked)
+                        {
+                            _IsLinked = true;
+                            _NativeItem = Decompiler._Package.ImportLinker?.FindNative((ushort)_NativeItem.ByteToken) ?? _NativeItem;
+                        }
+
+                        return _NativeItem;
+                    }
+                    set => _NativeItem = value;
+                }
 
                 public override void Deserialize(IUnrealStream stream)
                 {

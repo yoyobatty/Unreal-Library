@@ -1,6 +1,8 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using UELib.Branch;
 using UELib.UnrealScript;
 
 namespace UELib.Core
@@ -17,7 +19,9 @@ namespace UELib.Core
                 Load();
             }
 
-            string output = $"// Reference: {GetReferencePath()}\r\n";
+            string output = UnrealConfig.ShowDecompilerNotes
+                ? $"// Reference: {GetReferencePath()}\r\n"
+                : string.Empty;
 
             if ((int)this <= 0)
             {
@@ -70,6 +74,48 @@ namespace UELib.Core
             return GetReferencePath();
         }
 
+        /// <summary>
+        /// Whether this is an object that was declared in the default properties of a UE2 class.
+        /// Needs the other packages, because without them we can't tell what a class inherits.
+        /// </summary>
+        internal bool IsClassSubObject() =>
+            Outer is UClass
+            && this is not (UField or UTextBuffer)
+            && ExportTable != null
+            && Class != null
+            && !Name.IsNone()
+            && Package.ImportLinker != null
+            && Package.Version >= 100
+            && Package.Version < (uint)PackageObjectLegacyVersion.UE3;
+
+        /// <summary>
+        /// Decompiles the objects that the last one mentioned, and in turn the ones that those mention.
+        /// </summary>
+        private static string DecompileSiblingSubObjects()
+        {
+            var output = string.Empty;
+            var siblings = UDecompilingState.s_siblingSubObjects.ToList();
+            UDecompilingState.s_siblingSubObjects.Clear();
+            foreach (var sibling in siblings.Where(s => !IsInlined(s)))
+            {
+                output += DecompileSubObject(sibling);
+            }
+
+            return output;
+        }
+
+        private static string DecompileSubObject(UObject subObject)
+        {
+            UDecompilingState.s_inlinedSubObjects![subObject] = true;
+            subObject.Load();
+
+            string objectText = subObject.Decompile().TrimStart('\t', ' ');
+            return $"{DecompileSiblingSubObjects()}{UDecompilingState.Tabs}{objectText}\r\n";
+        }
+
+        private static bool IsInlined(UObject subObject) =>
+            UDecompilingState.s_inlinedSubObjects!.TryGetValue(subObject, out bool isInlined) && isInlined;
+
         protected string DecompileProperties()
         {
             if (Properties == null || Properties.Count == 0)
@@ -95,27 +141,42 @@ namespace UELib.Core
                         && Properties[i].ArrayIndex <= 0
                         && Properties[i + 1].ArrayIndex > 0)
                     {
-                        propertyText = propertyText.Insert(Properties[i].Name.Length, PropertyDisplay.FormatT3DElementAccess("0", Package.Version));
+                        // Any inlined objects are written in front of the property
+                        int nameIndex = propertyText.LastIndexOf(UDecompilingState.Tabs + Properties[i].Name + "=", StringComparison.Ordinal);
+                        nameIndex = nameIndex == -1 || propertyText.StartsWith(Properties[i].Name + "=", StringComparison.Ordinal)
+                            ? 0
+                            : nameIndex + UDecompilingState.Tabs.Length;
+                        propertyText = propertyText.Insert(nameIndex + Properties[i].Name.Length, PropertyDisplay.FormatT3DElementAccess("0", Package.Version));
                     }
 
-                    propertiesText += $"{UDecompilingState.Tabs}{propertyText}\r\n";
+                    if (this is UClass)
+                    {
+                        propertiesText += DecompileSiblingSubObjects();
+                    }
+
+                    propertiesText += $"{UDecompilingState.Tabs}{propertyText.TrimStart('\t', ' ')}\r\n";
                 }
 
                 // HACK: Inline sub-objects that we could not inline directly, such as in an array or struct.
-                // This will still miss sub-objects that have no reference.
                 var missingSubObjects = UDecompilingState.s_inlinedSubObjects
                     .Where((k, v) => k.Value == false)
                     .Select(k => k.Key)
                     .ToList();
-                foreach (var obj in missingSubObjects)
+                foreach (var obj in missingSubObjects.Where(obj => !IsInlined(obj)))
                 {
-                    obj.Load();
-
-                    string objectText = obj.Decompile();
-                    output += $"{UDecompilingState.Tabs}{objectText}\r\n";
+                    output += DecompileSubObject(obj);
                 }
 
                 output += propertiesText;
+
+                // And the ones that nothing refers to.
+                if (this is UClass)
+                {
+                    foreach (var obj in Package.Objects.Where(obj => obj.Outer == this && obj.IsClassSubObject() && !IsInlined(obj)))
+                    {
+                        output += DecompileSubObject(obj);
+                    }
+                }
             }
             finally
             {

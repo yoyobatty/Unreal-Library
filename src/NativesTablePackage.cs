@@ -14,19 +14,23 @@ namespace UELib
         public FunctionType Type;
         public int ByteToken;
 
+        /// Null if this comes from a .NTL file.
+        internal UFunction? Function;
+
         public NativeTableItem()
         {
         }
 
         public NativeTableItem(UFunction function)
         {
-            if (function.IsPost())
-            {
-                Type = FunctionType.PostOperator;
-            }
-            else if (function.IsPre())
+            // Neither has a precedence, so only the flag tells `!A` from `A++`
+            if (function.IsPre())
             {
                 Type = FunctionType.PreOperator;
+            }
+            else if (function.IsPost())
+            {
+                Type = FunctionType.PostOperator;
             }
             else if (function.IsOperator())
             {
@@ -40,6 +44,7 @@ namespace UELib
             OperPrecedence = function.OperPrecedence;
             ByteToken = function.NativeToken;
             Name = function.FriendlyName;
+            Function = function;
         }
     }
 

@@ -1,5 +1,16 @@
 #
 
+## linked-packages (yoyobatty fork)
+
+* Added `UnrealImportLinker`. Set `package.ImportLinker` before `InitializePackage` and it opens the other packages of the game, to find the real classes, structs, enums and functions behind the imports. Tested with UE2 packages.
+* Arrays and inline objects from a parent class in another package are decompiled in the default properties.
+* Native functions get their name from the packages when the .NTL file doesn't have them.
+* Bytes that are enums are written with the name of the enum tag.
+* `for`, `while`, `do until`, `continue`, `break` and `else if` instead of gotos.
+* Fixed missing parentheses, e.g. `A - (B - C)` and `A && (B || C)`
+* Fixed missing `static` and wrong `super` calls.
+* Position comments such as `// End:0x44` are off by default, see `UnrealConfig.ShowDecompilerNotes`
+
 ## [1.13.0](https://github.com/EliotVU/Unreal-Library/releases/tag/1.13.0)
 
 * Upgraded .NET to 10.0 from 9.0

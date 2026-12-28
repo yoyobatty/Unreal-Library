@@ -35,9 +35,11 @@ namespace UELib.Core
             if (Enum != null)
             {
                 // The compiler doesn't understand any non-UClass qualified identifiers.
-                return Enum.Outer is UClass
-                    ? $"{Enum.Outer.Name}.{Enum.Name}"
-                    : Enum.Name;
+                return Package.ImportLinker != null
+                    ? FormatTypeName(Enum)
+                    : Enum.Outer is UClass
+                        ? $"{Enum.Outer.Name}.{Enum.Name}"
+                        : Enum.Name;
             }
             return "byte";
         }

@@ -61,28 +61,41 @@ namespace UELib.Core
                     DeserializeNext();
                 }
 
+                /// Whether the member is reached through a class, e.g. Class'Actor'.static.Test()
+                protected virtual bool IsClassContext => false;
+
                 public override string Decompile()
                 {
+                    // The first expression has nothing to do with the context that this is in, nor with its own.
+                    Decompiler._IsWithinClassContext = false;
                     if (Property is UConst uConst)
                     {
                         Decompiler.PreComment = $"Const:{uConst.Value}";
                         return $"{DecompileNext()}.{Property.Name}";
                     }
 
-                    return $"{DecompileNext()}.{DecompileNext()}";
+                    string context = DecompileNext();
+                    Decompiler._IsWithinClassContext = IsClassContext;
+                    string member = DecompileNext();
+                    Decompiler._IsWithinClassContext = false;
+                    if (Package.ImportLinker != null
+                        && Children.Count > 1
+                        && Children[1] is IntConstToken or IntConstByteToken or FloatConstToken or StringConstToken or NameConstToken)
+                    {
+                        string? constant = Decompiler.FindConstant(Children[0], member);
+                        return constant != null
+                            ? $"{context}.{constant}"
+                            : member;
+                    }
+
+                    return $"{context}.{member}";
                 }
             }
 
             [ExprToken(ExprToken.ClassContext)]
             public class ClassContextToken : ContextToken
             {
-                public override string Decompile()
-                {
-                    Decompiler._IsWithinClassContext = true;
-                    string output = base.Decompile();
-                    Decompiler._IsWithinClassContext = false;
-                    return output;
-                }
+                protected override bool IsClassContext => true;
             }
 
             [ExprToken(ExprToken.InterfaceContext)]

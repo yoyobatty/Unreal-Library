@@ -30,6 +30,48 @@ namespace UELib.Core
                 + FormatVariable();
         }
 
+        /// <summary>
+        /// Formats the name of a struct or enum.
+        /// The compiler can only find it by its name alone if this class, or one that it extends, declares it.
+        /// </summary>
+        protected string FormatTypeName(UField type)
+        {
+            // Without the other packages there is no telling what this class inherits.
+            if (Package.ImportLinker == null || type.Outer is not UClass typeClass)
+            {
+                return type.GetFriendlyType();
+            }
+
+            UObject? outer = Outer;
+            while (outer != null && outer is not UClass)
+            {
+                outer = outer.Outer;
+            }
+
+            bool isInherited = outer is UClass @class
+                               && @class
+                                   .EnumerateSuper(@class)
+                                   .Any(super => string.Equals(super.Name, typeClass.Name, StringComparison.OrdinalIgnoreCase));
+
+            return isInherited
+                ? type.GetFriendlyType()
+                : $"{typeClass.Name}.{type.GetFriendlyType()}";
+        }
+
+        /// <summary>
+        /// Whether this is a local variable, or the element type of a local variable or parameter.
+        /// </summary>
+        private bool IsLocal()
+        {
+            var property = this;
+            while (property.Outer is UProperty outerProperty)
+            {
+                property = outerProperty;
+            }
+
+            return property.Outer is UFunction && (property != this || !property.IsParm());
+        }
+
         internal string FormatVariable()
         {
             return Name
@@ -100,6 +142,12 @@ namespace UELib.Core
             if (PropertyFlags == 0)
             {
                 return FormatAccess();
+            }
+
+            // Local variables may inherit flags from a class, e.g. a GUIComponent, but none can be declared.
+            if (IsLocal())
+            {
+                return string.Empty;
             }
 
             if (HasPropertyFlag(PropertyFlag.CommentString))

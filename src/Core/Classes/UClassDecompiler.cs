@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using UELib.Branch;
 using UELib.Flags;
 
 namespace UELib.Core
@@ -77,6 +78,57 @@ namespace UELib.Core
                        FormatDefaultProperties();
 
             return content;
+        }
+
+        /// <summary>
+        /// The classes that have to be compiled before this one, because it uses one of their structs or enums.
+        /// </summary>
+        private IEnumerable<UClass> EnumerateTypeDependencies()
+        {
+            var supers = new HashSet<UStruct>(EnumerateSuper()) { this };
+
+            return GetTypeClasses(this)
+                .Where(other => !supers.Contains(other)
+                                // Two classes that depend on each other would hang the compiler
+                                && !(GetTypeClasses(other).Contains(this)
+                                     && string.CompareOrdinal(other.Name, Name) < 0))
+                .OrderBy(other => (string)other.Name, StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// All classes in this package with a struct or enum that is used by a variable of the class.
+        /// </summary>
+        private static HashSet<UClass> GetTypeClasses(UClass @class)
+        {
+            var classes = new HashSet<UClass>();
+            var pending = new Stack<UStruct>();
+            pending.Push(@class);
+            while (pending.Count > 0)
+            {
+                foreach (var field in pending.Pop().EnumerateFields())
+                {
+                    if (field is UStruct child)
+                    {
+                        pending.Push(child);
+                        continue;
+                    }
+
+                    var property = (field as UArrayProperty)?.InnerProperty ?? field as UProperty;
+                    UField? type = property switch
+                    {
+                        UStructProperty structProperty => structProperty.Struct,
+                        UByteProperty byteProperty => byteProperty.Enum,
+                        _ => null
+                    };
+
+                    if (type?.Outer is UClass { ExportTable: not null } typeClass)
+                    {
+                        classes.Add(typeClass);
+                    }
+                }
+            }
+
+            return classes;
         }
 
         [Obsolete("Deprecated", true)]
@@ -390,6 +442,12 @@ namespace UELib.Core
             //    }
             //}
 
+            if (Package.ImportLinker != null && Package.Version < (uint)PackageObjectLegacyVersion.UE3)
+            {
+                output = EnumerateTypeDependencies()
+                    .Aggregate(output, (current, dependency) => $"{current}\r\n\tdependson({dependency.Name})");
+            }
+
             output += FormatNameGroup("dontsortcategories", DontSortCategories);
             output += FormatNameGroup("hidecategories", HideCategories);
             // TODO: Decompile ShowCategories (but this is not possible without traversing the super chain)
@@ -522,7 +580,7 @@ namespace UELib.Core
                     var rel = Convert.ToBoolean(statement.Key & 0xFFFF0000);
 
                     output.Append("\r\n" + UDecompilingState.Tabs);
-                    if (!UnrealConfig.SuppressComments)
+                    if (!UnrealConfig.SuppressComments && UnrealConfig.ShowDecompilerNotes)
                     {
                         output.AppendFormat("// Pos:0x{0:X3}\r\n{1}", pos, UDecompilingState.Tabs);
                     }

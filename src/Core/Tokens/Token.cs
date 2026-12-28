@@ -1,4 +1,5 @@
-﻿using System.Reflection;
+﻿using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using UELib.ObjectModel.Annotations;
 using UELib.Tokens;
@@ -35,6 +36,16 @@ namespace UELib.Core
                 /// </summary>
                 public short Size, StorageSize;
 
+                /// <summary>
+                /// The token that this one was read by, null for a statement.
+                /// </summary>
+                public Token? Parent { get; internal set; }
+
+                /// <summary>
+                /// The tokens that this one is made of, without any <see cref="DebugInfoToken"/>.
+                /// </summary>
+                public List<Token> Children { get; } = new();
+
                 public virtual void Deserialize(IUnrealStream stream)
                 {
                 }
@@ -54,7 +65,7 @@ namespace UELib.Core
                     var token = Decompiler.NextToken;
                     if (token is DebugInfoToken) goto tryNext;
 
-                    return token.Decompile();
+                    return Decompiler.FormatEnumCast(token, token.Decompile());
                 }
 
                 [MethodImpl(MethodImplOptions.AggressiveInlining)]

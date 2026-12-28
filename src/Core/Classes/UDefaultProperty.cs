@@ -119,7 +119,8 @@ namespace UELib.Core
                              .EnumerateFields()
                              .OfType<UProperty>())
                 {
-                    if (field.Name != Name)
+                    // Compare the text, the field may be from another package with its own name table.
+                    if (!string.Equals(field.Name, Name, StringComparison.OrdinalIgnoreCase))
                     {
                         continue;
                     }
@@ -158,6 +159,26 @@ namespace UELib.Core
             }
 
             return (T)property;
+        }
+
+        /// <summary>
+        /// Finds the name for a byte that is declared as an enum.
+        /// Only when linked, because otherwise most enums are out of reach and the output would be a mix of names and numbers.
+        /// </summary>
+        private string? GetEnumTag(byte value)
+        {
+            if (_Container.Package.ImportLinker == null)
+            {
+                return null;
+            }
+
+            var property = FindProperty<UProperty>(_Outer, out _);
+            var byteProperty = (property as UArrayProperty)?.InnerProperty as UByteProperty ?? property as UByteProperty;
+            var names = byteProperty?.Enum.Linked()?.Names;
+
+            return names != null && value < names.Count
+                ? names[value]
+                : null;
         }
 
         [Conditional("BINARYMETADATA")]
@@ -764,7 +785,7 @@ namespace UELib.Core
                         {
                             byte value = _Buffer.ReadByte();
                             Record(nameof(value), value);
-                            propertyValue = PropertyDisplay.FormatLiteral(value);
+                            propertyValue = GetEnumTag(value) ?? PropertyDisplay.FormatLiteral(value);
                         }
 
                         break;
@@ -819,7 +840,13 @@ namespace UELib.Core
                                     break;
                                 }
 
-                                propertyValue += $"{UDecompilingState.Tabs}{Name}={constantObject.Name}";
+                                propertyValue += $"{UDecompilingState.Tabs}{Name}";
+                                if (ArrayIndex > 0)
+                                {
+                                    propertyValue += PropertyDisplay.FormatT3DElementAccess(ArrayIndex.ToString(), _Buffer.Version);
+                                }
+
+                                propertyValue += $"={constantObject.Name}";
 
                                 break;
                             }
@@ -831,8 +858,14 @@ namespace UELib.Core
                             break;
                         }
 
+                        bool isSibling = _Container.IsClassSubObject() && constantObject.Outer == _Container.Outer;
+                        if (isSibling && constantObject != _Container)
+                        {
+                            UDecompilingState.s_siblingSubObjects.Add(constantObject);
+                        }
+
                         // Use shorthand for inlined objects.
-                        propertyValue = isInlined
+                        propertyValue = isInlined || isSibling
                             ? constantObject.Name
                             : PropertyDisplay.FormatLiteral(constantObject);
 
@@ -912,12 +945,22 @@ namespace UELib.Core
                             return "()";
                         }
 
-                        propertyValue += DecompileTag(tag);
-                        while (tag.Deserialize())
+                        var tagValues = new List<string>();
+                        do
                         {
-                            propertyValue += ",";
-                            propertyValue += DecompileTag(tag);
-                        }
+                            // The engine left some elements behind that the struct has no room for, and the compiler refuses them.
+                            if (tag.ArrayIndex > 0
+                                && _Container.Package.ImportLinker != null
+                                && tag.FindProperty<UProperty>(tag._Outer, out _) is { } tagProperty
+                                && tag.ArrayIndex >= Math.Max(1, tagProperty.ArrayDim))
+                            {
+                                continue;
+                            }
+
+                            tagValues.Add(DecompileTag(tag));
+                        } while (tag.Deserialize());
+
+                        propertyValue += string.Join(",", tagValues);
 
                         string DecompileTag(UDefaultProperty tag)
                         {
@@ -945,7 +988,7 @@ namespace UELib.Core
                         Record(nameof(arraySize), arraySize);
                         if (arraySize == 0)
                         {
-                            propertyValue = "none";
+                            propertyValue = _Buffer.Version < (uint)PackageObjectLegacyVersion.UE3 ? "()" : "none";
                             break;
                         }
 

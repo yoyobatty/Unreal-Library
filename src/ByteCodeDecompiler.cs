@@ -124,6 +124,10 @@ namespace UELib.Core
                 CurrentTokenIndex = -1;
                 DeserializedTokens = new List<Token>();
                 _Labels = new List<ULabelEntry>();
+                _Statements.Clear();
+                _EnumConstants.Clear();
+                _ImplicitCasts.Clear();
+                _HasResolvedEnums = false;
                 ScriptPosition = 0;
                 try
                 {
@@ -133,6 +137,7 @@ namespace UELib.Core
                     while (ScriptPosition < scriptSize)
                         try
                         {
+                            _Statements.Add(DeserializedTokens.Count);
                             DeserializeNext();
                         }
                         catch (StackOverflowException exception)
@@ -217,6 +222,8 @@ namespace UELib.Core
                 return _TokenFactory.CreateNativeToken(nativeIndex);
             }
 
+            private Token? _ParentToken;
+
             private Token DeserializeNext()
             {
                 int scriptPosition = ScriptPosition;
@@ -227,7 +234,23 @@ namespace UELib.Core
                 token.Decompiler = this;
                 token.Position = scriptPosition;
                 token.StoragePosition = (int)(_Buffer.Position - _Container.ScriptOffset - 1);
-                token.Deserialize(_Buffer);
+                var parentToken = _ParentToken;
+                token.Parent = parentToken;
+                if (token is not DebugInfoToken)
+                {
+                    parentToken?.Children.Add(token);
+                }
+
+                _ParentToken = token;
+                try
+                {
+                    token.Deserialize(_Buffer);
+                }
+                finally
+                {
+                    _ParentToken = parentToken;
+                }
+
                 token.Size = (short)(ScriptPosition - scriptPosition);
                 token.StorageSize = (short)(_Buffer.Position - _Container.ScriptOffset - token.StoragePosition);
                 token.PostDeserialized();
@@ -412,6 +435,8 @@ namespace UELib.Core
                             _TempLabels[index] = data;
                         }
                     }
+
+                InitLoops();
             }
 
             public void JumpTo(ushort codeOffset)
@@ -523,6 +548,13 @@ namespace UELib.Core
                             var newToken = NextToken;
                             int tokenBeginIndex = CurrentTokenIndex;
 
+                            string doOutput = DecompileDo(newToken);
+                            if (doOutput != string.Empty)
+                            {
+                                output.Append(spewOutput ? doOutput : doOutput.Substring("\r\n".Length));
+                                spewOutput = true;
+                            }
+
                             // To ensure we print generated labels within a nesting block.
                             string labelsOutput = DecompileLabelForToken(CurrentToken, spewOutput);
                             if (labelsOutput != string.Empty) output.AppendLine(labelsOutput);
@@ -553,6 +585,16 @@ namespace UELib.Core
                             try
                             {
                                 tokenOutput = newToken.Decompile();
+
+                                // These are written along with the condition, e.g. `for(i = 0; i < 10; ++i)`
+                                var forLoop = _Loops.Find(loop => loop.Init == newToken || loop.Step == newToken);
+                                if (forLoop != null)
+                                {
+                                    if (forLoop.Init == newToken) forLoop.InitOutput = tokenOutput;
+                                    tokenOutput = string.Empty;
+                                    _CanAddSemicolon = false;
+                                }
+
                                 if (CurrentTokenIndex + 1 < DeserializedTokens.Count &&
                                     PeekToken is EndOfScriptToken)
                                 {
@@ -603,7 +645,7 @@ namespace UELib.Core
                                 _PreIncrementTabs = 0;
                             }
 
-                            if (_MustCommentStatement && UnrealConfig.SuppressComments)
+                            if (_MustCommentStatement && (UnrealConfig.SuppressComments || !UnrealConfig.ShowDecompilerNotes))
                                 continue;
 
                             if (!UnrealConfig.SuppressComments)
@@ -749,7 +791,7 @@ namespace UELib.Core
                     UDecompilingState.Tabs = initTabs;
                 }
 
-                return output.ToString();
+                return MergeElseIf(output.ToString());
             }
 
             private readonly List<NestManager.Nest> _NestChain = new List<NestManager.Nest>();
@@ -851,7 +893,6 @@ namespace UELib.Core
                             nestEnd.Type != NestManager.Nest.NestType.Default)
                         {
                             // Automatically close default when one of its outer nest closes
-                            output += $"\r\n{UDecompilingState.Tabs}break;";
                             UDecompilingState.RemoveTab();
                             _NestChain.RemoveAt(_NestChain.Count - 1);
 

@@ -16,6 +16,12 @@ namespace UELib
         /// </summary>
         internal static Dictionary<UObject, bool>? s_inlinedSubObjects = new Dictionary<UObject, bool>();
 
+        /// <summary>
+        /// Objects that were mentioned by a sub-object next to them, e.g. the ContextMenu of a GUIListBox.
+        /// The compiler only knows them if they come first.
+        /// </summary>
+        internal static readonly List<UObject> s_siblingSubObjects = new List<UObject>();
+
         public static void AddTabs(int count)
         {
             for (var i = 0; i < count; ++i)

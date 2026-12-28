@@ -103,7 +103,13 @@ namespace UELib.Core
                             return DecompileNext();
                     }
 
+                    if (Decompiler.IsImplicitCast(this))
+                    {
+                        return DecompileNext();
+                    }
+
                     GetFriendlyCastName(out string castTypeName);
+                    castTypeName = Decompiler.GetEnumCastName(this) ?? castTypeName;
                     if (castTypeName == default)
                     {
 #if GIGANTIC

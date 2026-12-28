@@ -47,7 +47,7 @@ namespace UELib.Core
         
         public IEnumerable<UStruct> EnumerateSuper()
         {
-            for (var super = Super; super != null; super = super.Super)
+            for (var super = Super.Linked(); super != null; super = super.Super.Linked())
             {
                 yield return super;
             }
@@ -55,7 +55,7 @@ namespace UELib.Core
 
         public IEnumerable<T> EnumerateSuper<T>() where T : UStruct
         {
-            for (var super = Super; super != null; super = super.Super)
+            for (var super = Super.Linked(); super != null; super = super.Super.Linked())
             {
                 yield return (T)super;
             }
@@ -64,7 +64,7 @@ namespace UELib.Core
 
         public IEnumerable<UStruct> EnumerateSuper(UStruct super)
         {
-            for (; super != null; super = super.Super)
+            for (super = super.Linked(); super != null; super = super.Super.Linked())
             {
                 yield return super;
             }
@@ -80,7 +80,7 @@ namespace UELib.Core
 
         public bool Extends(string classType)
         {
-            for (var field = Super; field != null; field = field.Super)
+            for (var field = Super.Linked(); field != null; field = field.Super.Linked())
             {
                 if (string.Equals(field.Name, classType, StringComparison.OrdinalIgnoreCase))
                 {
@@ -95,7 +95,7 @@ namespace UELib.Core
         public string GetSuperGroup()
         {
             var group = string.Empty;
-            for (var field = Super; field != null; field = field.Super)
+            for (var field = Super.Linked(); field != null; field = field.Super.Linked())
             {
                 group = $"{field.Name}.{@group}";
             }
