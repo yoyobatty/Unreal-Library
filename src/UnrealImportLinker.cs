@@ -278,6 +278,25 @@ namespace UELib
             return objects;
         }
 
+        /// <summary>
+        /// Lets go of a package that used this linker too, or it stays in memory for as long as the linker does.
+        /// </summary>
+        public void Forget(UnrealPackage package)
+        {
+            void Remove<TKey, TValue>(Dictionary<TKey, TValue> objects) where TKey : UObject
+            {
+                foreach (var key in objects.Keys.Where(key => key.Package == package).ToList())
+                {
+                    objects.Remove(key);
+                }
+            }
+
+            Remove(_LinkedObjects);
+            Remove(_Functions);
+            Remove(_Operators);
+            Remove(_TypeClasses);
+        }
+
         public void Dispose()
         {
             foreach (var package in _OpenedPackages)
