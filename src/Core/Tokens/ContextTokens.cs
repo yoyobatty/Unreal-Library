@@ -61,12 +61,12 @@ namespace UELib.Core
                     DeserializeNext();
                 }
 
-                /// Whether the member is reached through a class, e.g. Class'Actor'.static.Test()
+                /// True if this accesses a member through a class, e.g. Class'Actor'.static.Test()
                 protected virtual bool IsClassContext => false;
 
                 public override string Decompile()
                 {
-                    // The first expression has nothing to do with the context that this is in, nor with its own.
+                    // The first expression is not affected by this context, nor by the outer one.
                     Decompiler._IsWithinClassContext = false;
                     if (Property is UConst uConst)
                     {
@@ -77,7 +77,7 @@ namespace UELib.Core
                     string context = DecompileNext();
                     Decompiler._IsWithinClassContext = IsClassContext;
                     string member = DecompileNext();
-                    // The compiler looks in the outer by itself, e.g. A.Test() instead of A.Outer.Test()
+                    // The compiler searches the outer automatically, e.g. A.Test() instead of A.Outer.Test()
                     if (Package.ImportLinker != null
                         && Children.Count > 1
                         && Children[1] is ContextToken { Children: { Count: > 1 } outer }

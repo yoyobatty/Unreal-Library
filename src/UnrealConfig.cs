@@ -18,7 +18,7 @@ namespace UELib
         public static bool SuppressSignature;
 
         /// <summary>
-        /// Writes the byte-code positions of jumps and other notes as comments, e.g. `// End:0x44 [Loop If]`
+        /// Adds comments with byte-code offsets and other notes, e.g. `// End:0x44 [Loop If]`
         /// </summary>
         public static bool ShowDecompilerNotes;
 

@@ -23,7 +23,7 @@ namespace UELib.Core
         {
             string code = FormatCode();
             var body = $"{FormatHeader()}{code}{DecompileMeta()}";
-            // It still replaces the function of the parent class
+            // It still overrides the function of the super class
             if (string.IsNullOrEmpty(code)
                 && FunctionFlags.HasFlag(FunctionFlag.Defined)
                 && !FunctionFlags.HasFlag(FunctionFlag.Native))

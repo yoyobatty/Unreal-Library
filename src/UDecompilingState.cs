@@ -17,8 +17,8 @@ namespace UELib
         internal static Dictionary<UObject, bool>? s_inlinedSubObjects = new Dictionary<UObject, bool>();
 
         /// <summary>
-        /// Objects that were mentioned by a sub-object next to them, e.g. the ContextMenu of a GUIListBox.
-        /// The compiler only knows them if they come first.
+        /// Objects referenced by another sub-object, e.g. the ContextMenu of a GUIListBox.
+        /// These must be declared before they are referenced.
         /// </summary>
         internal static readonly List<UObject> s_siblingSubObjects = new List<UObject>();
 

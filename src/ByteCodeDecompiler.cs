@@ -238,7 +238,7 @@ namespace UELib.Core
                 token.StoragePosition = (int)(_Buffer.Position - _Container.ScriptOffset - 1);
                 var parentToken = _ParentToken;
                 token.Parent = parentToken;
-                // Unreal 2 puts line numbers inside of expressions as well, nothing else has to know about those.
+                // Unreal 2 also has line numbers inside expressions. Skip them here so the other code doesn't have to handle them.
                 bool isInnerLineNumber = token is LineNumberToken && parentToken != null;
                 if (token is not DebugInfoToken && !isInnerLineNumber)
                 {
@@ -591,7 +591,7 @@ namespace UELib.Core
                             {
                                 tokenOutput = newToken.Decompile();
 
-                                // These are written along with the condition, e.g. `for(i = 0; i < 10; ++i)`
+                                // Already part of the loop header, e.g. `for(i = 0; i < 10; ++i)`
                                 var statementToken = SkipLineNumbers(newToken);
                                 var forLoop = _Loops.Find(loop => loop.Init == statementToken || loop.Step == statementToken);
                                 if (forLoop != null)
@@ -601,7 +601,7 @@ namespace UELib.Core
                                     _CanAddSemicolon = false;
                                 }
 
-                                // UE1 and Unreal 2 have nothing after the last 'return'
+                                // UE1 and Unreal 2 don't emit anything after the last 'return'
                                 if (CurrentTokenIndex + 1 >= DeserializedTokens.Count
                                     || PeekToken is EndOfScriptToken)
                                 {
@@ -857,9 +857,9 @@ namespace UELib.Core
             private string DecompileLabelForToken(Token token, bool appendNewline)
             {
                 var output = new StringBuilder();
-                // A state can have more than one label in the same spot
+                // States can have multiple labels at the same offset
                 int labelIndex;
-                // The label table has the last label first.
+                // The label table is in reverse order
                 while ((labelIndex = _TempLabels.FindLastIndex((l) => l.entry.Position == token.Position)) != -1)
                 {
                     var labelEntry = _TempLabels[labelIndex].entry;

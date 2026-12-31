@@ -23,7 +23,7 @@ namespace UELib
 
         public NativeTableItem(UFunction function)
         {
-            // Neither has a precedence, so only the flag tells `!A` from `A++`
+            // Neither has a precedence, so we use the flag to distinguish `!A` from `A++`
             if (function.IsPre())
             {
                 Type = FunctionType.PreOperator;

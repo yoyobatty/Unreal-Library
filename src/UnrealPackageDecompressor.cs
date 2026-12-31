@@ -8,11 +8,11 @@ using UELib.Flags;
 namespace UELib
 {
     /// <summary>
-    /// Unpacks the chunks of a compressed package, so that it can be read like any other package.
+    /// Decompresses the chunks of a package, so we can read it like any other package.
     /// </summary>
     public static class UnrealPackageDecompressor
     {
-        /// <returns>the whole package without compression, or null if we don't know the compression that it uses.</returns>
+        /// <returns>The decompressed package, or null if the compression method is not supported.</returns>
         internal static byte[]? Decompress(IUnrealStream stream, in UnrealPackage.PackageFileSummary summary)
         {
             var chunks = summary.CompressedChunks;
@@ -25,7 +25,7 @@ namespace UELib
             long headerSize = chunks.Min(chunk => chunk.UncompressedOffset);
             var data = new byte[chunks.Max(chunk => chunk.UncompressedOffset + chunk.UncompressedSize)];
 
-            // Everything before the first chunk isn't compressed
+            // The data before the first chunk isn't compressed
             var header = new byte[chunks.Min(chunk => chunk.CompressedOffset)];
             stream.Seek(0, SeekOrigin.Begin);
             ReadExactly(stream, header, 0, header.Length);
@@ -62,7 +62,7 @@ namespace UELib
         }
 
         /// <summary>
-        /// Copies the header without the list of chunks, so that the game sees a normal package if this gets saved.
+        /// Copies the header without the chunk table, so the game treats the result as a normal package.
         /// </summary>
         private static void WriteHeader(in UnrealPackage.PackageFileSummary summary, byte[] header, byte[] data, int headerSize)
         {
@@ -97,7 +97,7 @@ namespace UELib
 
         private static void DecompressZLIB(byte[] input, byte[] output, int index, int count)
         {
-            // Skip the two bytes of the zlib header, .NET Framework only knows deflate.
+            // Skip the 2-byte zlib header because .NET Framework only supports raw deflate.
             using var stream = new DeflateStream(new MemoryStream(input, 2, input.Length - 2), CompressionMode.Decompress);
             while (count > 0)
             {
@@ -113,8 +113,8 @@ namespace UELib
         }
 
         /// <summary>
-        /// Decompresses a block of LZO1X. Every instruction copies something that was already written,
-        /// and up to 3 new bytes after it. Longer runs of new bytes have their own instruction.
+        /// Decompresses a LZO1X block. Every instruction copies data from the output, followed by
+        /// up to 3 literal bytes. There is a separate instruction for longer literal runs.
         /// </summary>
         public static void DecompressLZO(byte[] input, byte[] output, int index, int count)
         {
@@ -122,7 +122,7 @@ namespace UELib
             int op = index;
             int end = index + count;
 
-            // How many new bytes came with the last instruction, 4 is a long run.
+            // Number of literals after the last instruction. 4 means a long run.
             var state = 0;
             if (input[0] > 17)
             {
@@ -183,7 +183,7 @@ namespace UELib
                     throw new InvalidDataException("Bad LZO data");
                 }
 
-                // Byte by byte, because it can copy from what it's writing
+                // Copy byte by byte because the source and destination can overlap
                 for (int from = op - distance; length > 0; --length)
                 {
                     output[op++] = output[from++];

@@ -81,7 +81,7 @@ namespace UELib.Core
         }
 
         /// <summary>
-        /// The classes that have to be compiled before this one, because it uses one of their structs or enums.
+        /// Returns the classes that must be compiled first because this one uses their structs or enums.
         /// </summary>
         private IEnumerable<UClass> EnumerateTypeDependencies()
         {
@@ -89,13 +89,13 @@ namespace UELib.Core
 
             return Package.ImportLinker!.GetTypeClasses(this)
                 .Where(other => !supers.Contains(other)
-                                // The compiler hangs if classes depend on each other in a circle
+                                // Circular dependencies cause an infinite loop in the compiler
                                 && (IsBefore(other, this) || !DependsOn(other, this)))
                 .OrderBy(other => (string)other.Name, StringComparer.OrdinalIgnoreCase);
         }
 
         /// <summary>
-        /// An order that every class agrees on, with the parent classes first.
+        /// Returns a consistent order for all classes, with super classes first.
         /// </summary>
         private static bool IsBefore(UClass a, UClass b)
         {
@@ -108,7 +108,7 @@ namespace UELib.Core
         }
 
         /// <summary>
-        /// Whether the compiler ends up at the other class when it has to compile this one first.
+        /// Checks if compiling this class first would require the other class.
         /// </summary>
         private static bool DependsOn(UClass @class, UClass other)
         {
@@ -143,7 +143,7 @@ namespace UELib.Core
         }
 
         /// <summary>
-        /// All classes in this package with a struct or enum that is used by a variable of the class.
+        /// Returns all classes in this package that declare a struct or enum used by a variable of this class.
         /// </summary>
         internal static HashSet<UClass> FindTypeClasses(UClass @class)
         {
@@ -229,7 +229,7 @@ namespace UELib.Core
         }
 
         /// <summary>
-        /// The compiler of UE3 starts with the categories of the parent class, and adds the ones in the source to those.
+        /// The UE3 compiler inherits the categories of the super class and adds the ones in the source.
         /// </summary>
         private IList<int> GetOwnCategories(IList<int> categories, Func<UClass, IList<int>?> selector)
         {
@@ -360,7 +360,7 @@ namespace UELib.Core
                 }
                 else output += $"\r\n\tconfig({inner})";
             }
-            // The flag needs a config variable, a class without one can still pick the file for its subclasses.
+            // The compiler only sets this flag if there is a config variable, but subclasses can still inherit the config name.
             else if (Super.Linked() is UClass { ConfigName: not null } superClass
                      && ConfigName != null
                      && Package.Build.Generation <= BuildGeneration.UE2_5
@@ -532,7 +532,7 @@ namespace UELib.Core
 
             if (Package.ImportLinker != null
                 && Package.Version < (uint)PackageObjectLegacyVersion.UE3
-                // The compiler of Unreal 2 doesn't know the word
+                // The Unreal 2 compiler does not support this keyword
                 && Package.Build.Name is not (UnrealPackage.GameBuild.BuildName.Unreal2 or UnrealPackage.GameBuild.BuildName.Unreal2XMP))
             {
                 output = EnumerateTypeDependencies()
@@ -637,7 +637,7 @@ namespace UELib.Core
             replicatedObjects.Sort((ro, ro2) => ro.RepKey.CompareTo(ro2.RepKey));
             if (Package.ImportLinker != null)
             {
-                // The key also has the reliable flag in it, but the conditions have to stay in their order.
+                // The key includes the reliable flag, but we have to preserve the order of the conditions.
                 replicatedObjects = replicatedObjects.OrderBy(ro => ro.RepOffset).ToList();
             }
 

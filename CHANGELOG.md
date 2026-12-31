@@ -2,32 +2,32 @@
 
 ## linked-packages (yoyobatty fork)
 
-* Added `UnrealImportLinker`. Set `package.ImportLinker` before `InitializePackage` and it opens the other packages of the game, to find the real classes, structs, enums and functions behind the imports. Mostly tested with UE2 packages.
-* Arrays and inline objects from a parent class in another package are decompiled in the default properties.
-* Native functions get their name from the packages when the .NTL file doesn't have them.
-* Bytes that are enums are written with the name of the enum tag.
-* `for`, `while`, `do until`, `continue`, `break` and `else if` instead of gotos.
-* Only writes the casts that the compiler doesn't add by itself, and enum names in function calls, returns and assignments.
-* `ignores` lists the events that a state ignores in UE1 and UE2 packages.
-* Floats are written with as many digits as they need, `F7` lost some.
-* Inline objects are written like in the source: `Begin Object Class=GUIImage Name=MyImage`
-* Fixed wrong labels, `goto` in a switch, empty `else` blocks and skipped arguments at the end of a call.
-* Fixed structs that UnrealGame and XInterface (UT2004) have saved with a wrong size.
-* Fixed UT2004 classes with `parseconfig` turning into an `interface`.
-* UT99: `.Length`, `.Insert` and `.Remove` of the dynamic arrays from the 469 patch.
+* Added `UnrealImportLinker`. If you assign it to `package.ImportLinker` before calling `InitializePackage`, UELib loads the other packages of the game to resolve imported classes, structs, enums and functions. This was mostly tested with UE2 packages.
+* Added support for compressed packages (LZO and zlib), see `UnrealPackageDecompressor`. This also fixes the order in which the chunk table is read.
+* Added support for Unreal packages from the 227 patch, including the names of its new functions.
+* Default properties now include arrays and inline objects inherited from classes in other packages.
+* Native functions now use the names in the packages if the .NTL file does not contain them.
+* The decompiler now generates `for`, `while`, `do until`, `continue`, `break` and `else if` statements instead of gotos.
+* The decompiler now uses enum names for bytes, function arguments, return values and assignments.
+* Removed casts that the compiler adds automatically.
+* `ignores` now lists the events a state ignores in UE1 and UE2 packages.
+* Inline objects now use the same syntax as the original source: `Begin Object Class=GUIImage Name=MyImage`
+* Position comments such as `// End:0x44` are now off by default, see `UnrealConfig.ShowDecompilerNotes`
+* Fixed a precision loss in floats formatted with `F7`.
+* Fixed incorrect labels, `goto` statements inside a switch, empty `else` blocks and skipped arguments at the end of a call.
 * Fixed missing parentheses, e.g. `A - (B - C)` and `A && (B || C)`
-* Fixed missing `static` and wrong `super` calls.
-* Fixed `replication` blocks that came out in another order.
-* Compressed packages (LZO and zlib) get unpacked when they load, see `UnrealPackageDecompressor`. The chunk table was also read in the wrong order.
-* UE3: fixed struct arrays in the default properties, and the properties of components that don't have "Component" in their name.
-* Unreal II: loops are no longer gotos, and no more double `return`.
-* Added support for Unreal packages from the 227 patch, with the names of its new functions.
-* UE3: struct values that came out as `/* ERROR */` in Goat Simulator and Dishonored.
-* UE3: code of UT3 compiles again. Things like `array<class<Actor> >`, skipped optional arguments, `hidecategories` and objects of the parent class were wrong.
-* `dependson` never goes in a circle, UCC hangs on those.
-* One broken package in the game's folder no longer stops it from looking things up in the others.
-* UT99: enum names in comparisons, e.g. `Role == ROLE_Authority`
-* Position comments such as `// End:0x44` are off by default, see `UnrealConfig.ShowDecompilerNotes`
+* Fixed missing `static` keywords and incorrect `super` calls.
+* Fixed the order of `replication` blocks.
+* Fixed circular `dependson` declarations, which caused UCC to hang.
+* Fixed an issue where a single corrupt package in the game folder broke all lookups in other packages.
+* UT2004: Fixed structs with an incorrect size in UnrealGame and XInterface.
+* UT2004: Fixed classes with `parseconfig` that were decompiled as an `interface`.
+* UT99: Added support for `.Length`, `.Insert` and `.Remove` of dynamic arrays in patch 469.
+* UT99: Added enum names in comparisons, e.g. `Role == ROLE_Authority`
+* Unreal II: Fixed loops that were decompiled as gotos, and duplicated `return` statements.
+* UE3: Fixed struct arrays in the default properties, and the properties of components without "Component" in their name.
+* UE3: Fixed struct values that were decompiled as `/* ERROR */` in Goat Simulator and Dishonored.
+* UE3: Fixed several issues that broke recompiling UT3 code, e.g. `array<class<Actor> >`, skipped optional arguments, `hidecategories` and inherited objects.
 
 ## [1.13.0](https://github.com/EliotVU/Unreal-Library/releases/tag/1.13.0)
 

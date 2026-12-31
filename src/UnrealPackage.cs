@@ -1243,7 +1243,7 @@ namespace UELib
 
             public UnrealFlags<PackageFlag> PackageFlags;
 
-            /// Where the flags are in the file, to take the compression out of the header.
+            /// Offset of the package flags. We need this to remove the compression info from the header.
             internal long PackageFlagsOffset;
 
             /// <summary>
@@ -2816,8 +2816,8 @@ namespace UELib
         public NativesTablePackage NTLPackage;
 
         /// <summary>
-        /// Optional, finds the objects behind the imports of this package.
-        /// Has to be assigned before <see cref="InitializePackage"/>
+        /// Resolves the imports of this package (optional).
+        /// Must be assigned before calling <see cref="InitializePackage"/>
         /// </summary>
         public UnrealImportLinker? ImportLinker { get; set; }
 
@@ -3054,7 +3054,7 @@ namespace UELib
 
         private bool TryDecompress(IUnrealStream stream)
         {
-            // The offsets of other games may be about something else.
+            // Other games might use these offsets for something else.
             if (stream is not UPackageStream packageStream || packageStream.Decoder != null || packageStream.BigEndianCode)
             {
                 return false;

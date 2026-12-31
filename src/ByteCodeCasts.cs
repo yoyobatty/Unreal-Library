@@ -10,7 +10,7 @@ namespace UELib.Core
     {
         public partial class UByteCodeDecompiler
         {
-            // What the UE1 and UE2 compilers convert without being told to.
+            // Implicit conversions in the UE1 and UE2 compilers
             private static readonly HashSet<CastToken> s_automaticCasts = new()
             {
                 CastToken.IntToByte,
@@ -40,7 +40,7 @@ namespace UELib.Core
             }
 
             /// <summary>
-            /// Leaves out the cast of an expression that has to be of a certain type, e.g. an argument or the right side of an assignment.
+            /// Removes the cast of an expression with a known target type, e.g. an argument or the right side of an assignment.
             /// </summary>
             private void ResolveRequiredCast(Token token, bool isKnownType, bool isCoerced)
             {
@@ -54,8 +54,8 @@ namespace UELib.Core
             }
 
             /// <summary>
-            /// Leaves out the casts of the operands, unless the compiler would pick another operator without them.
-            /// e.g. it would do an integer division for A / B if both are an int, so that has to stay float(A) / B
+            /// Removes the casts of the operands, unless the compiler would pick a different operator without them.
+            /// e.g. A / B is an integer division if both are ints, so we need to keep float(A) / B
             /// </summary>
             private void ResolveOperatorCasts(FunctionToken call, UFunction? function)
             {
@@ -92,8 +92,8 @@ namespace UELib.Core
             }
 
             /// <summary>
-            /// The compiler goes on with the operator if any of the functions with its name binds tight enough.
-            /// e.g. Unreal 227 has a tighter '&amp;' for rotators, so A * B &amp; C would be A * (B &amp; C) for numbers too.
+            /// The compiler checks if any of the operators with this name has a high enough precedence.
+            /// e.g. Unreal 227 has a rotator '&amp;' with a higher precedence, so A * B &amp; C compiles to A * (B &amp; C) for numbers as well.
             /// </summary>
             private byte GetLowestPrecedence(string operatorName, byte precedence) =>
                 _Package.ImportLinker == null
@@ -170,7 +170,7 @@ namespace UELib.Core
             }
 
             /// <summary>
-            /// How far off the operands are, the operand that is the furthest off decides. Same numbers as in the UE2 compiler.
+            /// Returns the conversion cost of the operands (the highest of both). Uses the same values as the UE2 compiler.
             /// </summary>
             private static int GetConversionCost(List<UProperty> parameters, List<string> types) =>
                 parameters
@@ -195,7 +195,7 @@ namespace UELib.Core
                 if (!s_automaticCasts.Contains(cast))
                 {
                     return parameter.PropertyFlags.HasFlag(PropertyFlag.CoerceParm)
-                        // 227 can compare anything as a bool, but only does that if nothing else fits.
+                        // 227 can compare anything as bool, but only as a last resort
                         ? parameter.Package.IsUnreal227 ? 105 : 101
                         : int.MaxValue;
                 }
@@ -223,8 +223,8 @@ namespace UELib.Core
             };
 
             /// <summary>
-            /// The compiler reads the first number of an expression as the type that the whole expression has to be.
-            /// If the byte-code has another type there, then there must have been a cast in the source.
+            /// The compiler converts the first number of an expression to the type of the whole expression.
+            /// If the byte-code has a different type there, the source must have had an explicit cast.
             /// </summary>
             private void RestoreExplicitCast(Token token, string? requiredType)
             {
@@ -242,7 +242,7 @@ namespace UELib.Core
 
                     if (token is FunctionToken call && IsInfixOperator(call) && call.Children.Count > 0)
                     {
-                        // It also converts whatever is in the first parentheses.
+                        // This also applies to the first parentheses.
                         // e.g. A = (B - C) / D rounds B - C first if A is an int.
                         if (lastCast != null
                             && parentCall != null
@@ -302,7 +302,7 @@ namespace UELib.Core
                 {
                     "Float" => "Float",
                     "Int" when isWhole => "Int",
-                    // The compiler leaves 255 alone
+                    // The compiler does not convert 255
                     "Byte" when isWhole && value >= 0 && value < 255 => "Byte",
                     _ => type
                 };

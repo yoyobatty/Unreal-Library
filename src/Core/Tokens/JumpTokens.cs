@@ -194,13 +194,13 @@ namespace UELib.Core
                     // Break offset!
                     if (CodeOffset >= Position)
                     {
-                        // Not a break if we know that the switch ends somewhere else
+                        // This isn't a break if the switch ends somewhere else
                         if (switchEnd == -1 && (MarkedAsSwitchBreak
                             //==================We're inside a Case and at the end of it!
                             || JumpsOutOfSwitch() && Decompiler.IsInNest(NestManager.Nest.NestType.Case) != null
                             //==================We're inside a Default and at the end of it!
                             || (Decompiler.IsInNest(NestManager.Nest.NestType.Default) != null
-                                // A default without a 'break' also ends along with the 'if' that the switch is in
+                                // A default without a 'break' can also end with the 'if' around the switch
                                 && !(tempLinkedIf != null && IsEndOfIf()))))
                         {
                             NoJumpLabel();
@@ -258,7 +258,7 @@ namespace UELib.Core
                             }
                         }
 
-                        // The label is in the middle of another block, so it can't be the end of an 'else'
+                        // The label is inside another block, so this can't be the end of an 'else'
                         if (tempLinkedIf != null && (JumpsIntoBlock() || JumpsOutOfCase()))
                         {
                             goto gotoJump;
@@ -316,7 +316,7 @@ namespace UELib.Core
                         return "";
                     }
 
-                    // It couldn't be written as an 'else', but a 'continue' does the same.
+                    // We couldn't convert this to an 'else', but 'continue' is equivalent.
                     loopOutput = Decompiler.DecompileLoopJump(this, false);
                     if (!string.IsNullOrEmpty(loopOutput))
                     {
@@ -373,7 +373,7 @@ namespace UELib.Core
                 }
 
                 /// <summary>
-                /// Whether the jump skips over the else part of the 'if' that it is linked to, instead of e.g. a 'continue'
+                /// Checks if the jump skips the else part of its 'if', instead of e.g. a 'continue'
                 /// </summary>
                 private bool IsEndOfIf()
                 {
@@ -486,7 +486,7 @@ namespace UELib.Core
                     for (int i = Decompiler.CurrentTokenIndex + 1; i < Decompiler.DeserializedTokens.Count; ++i)
                     {
                         if (Decompiler.DeserializedTokens[i] is JumpToken jt && jt.CodeOffset == Position
-                            // The end of a 'do' that starts with this 'if'
+                            // End of a 'do' loop that starts with this 'if'
                             && !(jt is JumpIfNotToken until && Decompiler.FindLoop(until) != null))
                         {
                             IsLoop = true;
@@ -538,7 +538,7 @@ namespace UELib.Core
                             }
                             else if (elseStartToken.Position == CodeOffset &&
                                      (ifEndJump.CodeOffset > elseStartToken.Position
-                                      // An empty 'else', although a 'continue' looks the same.
+                                      // Empty 'else'. A 'continue' compiles to the same code.
                                       || ifEndJump.CodeOffset == elseStartToken.Position
                                       && !Decompiler._Loops.Any(l => l.Contains(Position) && l.Continue == CodeOffset)) &&
                                      !ifEndJump.MarkedAsSwitchBreak &&
@@ -581,7 +581,7 @@ namespace UELib.Core
                 private bool HasInnerJumpToOffset(int targetOffset, int elseStartTokenIndex)
                 {
                     int startIndex = Decompiler.DeserializedTokens.IndexOf(this) + 1;
-                    // The last one is the jump over the 'else'
+                    // The last token is the jump over the 'else'
                     for (int tokenIndex = startIndex; tokenIndex < elseStartTokenIndex - 1; ++tokenIndex)
                     {
                         if (Decompiler.DeserializedTokens[tokenIndex] is JumpToken jump
@@ -707,7 +707,7 @@ namespace UELib.Core
                     Decompiler._Nester.AddNestBegin(NestManager.Nest.NestType.Default, Position, this);
                     Decompiler._CanAddSemicolon = false;
 
-                    // The compiler adds one to every switch.
+                    // The compiler adds this to every switch.
                     if (Decompiler.IsEmptyDefault(this))
                     {
                         Decompiler._Nester.TryAddNestEnd(NestManager.Nest.NestType.Switch, Position + Size);
@@ -872,12 +872,12 @@ namespace UELib.Core
             {
                 public override string Decompile()
                 {
-                    // The compiler puts one at the end of every state.
+                    // The compiler adds this to the end of every state.
                     var nextToken = Decompiler.DeserializedTokens
                         .Skip(Decompiler.CurrentTokenIndex + 1)
                         .FirstOrDefault(t => t is not NothingToken);
                     if (nextToken is EndOfScriptToken or LabelTableToken
-                        // UE1 has no label table if there are no labels
+                        // UE1 does not emit a label table if there are no labels
                         || nextToken == null
                             && (Package.Version < 100 || Package.Build.Name is UnrealPackage.GameBuild.BuildName.Unreal2 or UnrealPackage.GameBuild.BuildName.Unreal2XMP))
                     {

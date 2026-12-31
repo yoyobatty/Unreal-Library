@@ -37,12 +37,12 @@ namespace UELib.Core
                 public short Size, StorageSize;
 
                 /// <summary>
-                /// The token that this one was read by, null for a statement.
+                /// The parent token. Null for statements.
                 /// </summary>
                 public Token? Parent { get; internal set; }
 
                 /// <summary>
-                /// The tokens that this one is made of, without any <see cref="DebugInfoToken"/>.
+                /// The child tokens, excluding any <see cref="DebugInfoToken"/>.
                 /// </summary>
                 public List<Token> Children { get; } = new();
 

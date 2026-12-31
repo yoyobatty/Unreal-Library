@@ -32,11 +32,11 @@ namespace UELib.Core
 
         /// <summary>
         /// Formats the name of a struct or enum.
-        /// The compiler can only find it by its name alone if this class, or one that it extends, declares it.
+        /// The compiler only finds unqualified names if they are declared in this class or one of its super classes.
         /// </summary>
         protected string FormatTypeName(UField type)
         {
-            // Without the other packages there is no telling what this class inherits.
+            // We can't determine what this class inherits without the other packages.
             if (Package.ImportLinker == null || type.Outer is not UClass typeClass)
             {
                 return type.GetFriendlyType();
@@ -59,8 +59,8 @@ namespace UELib.Core
         }
 
         /// <summary>
-        /// Whether the compiler finds something else first when it looks for the type by its name.
-        /// e.g. 'var Color Color, OtherColor;', the second one only works as 'var Object.Color OtherColor;' on its own line.
+        /// Checks if the unqualified type name would resolve to something else first.
+        /// e.g. 'var Color Color, OtherColor;'. We need to write the second one as 'var Object.Color OtherColor;' in a separate declaration.
         /// </summary>
         private bool IsTypeNameTaken(UField type)
         {
@@ -90,7 +90,7 @@ namespace UELib.Core
         }
 
         /// <summary>
-        /// Whether this is a local variable, or the element type of a local variable or parameter.
+        /// Checks if this is a local variable, or the element type of a local variable or parameter.
         /// </summary>
         private bool IsLocal()
         {
@@ -146,7 +146,7 @@ namespace UELib.Core
         }
 
         /// <summary>
-        /// Unreal 227 saves 'protected' as 'const', but the class itself can still assign a protected variable.
+        /// Unreal 227 stores 'protected' as 'const', but the class itself can still assign protected variables.
         /// </summary>
         private bool IsUnreal227Protected() =>
             Package.IsUnreal227
@@ -187,7 +187,7 @@ namespace UELib.Core
                 return FormatAccess();
             }
 
-            // Local variables may inherit flags from a class, e.g. a GUIComponent, but none can be declared.
+            // Local variables can inherit flags from a class, e.g. a GUIComponent, but we can't declare those.
             if (IsLocal())
             {
                 return string.Empty;
@@ -482,8 +482,8 @@ namespace UELib.Core
                 }
                 else // Not Automated
                 {
-                    // The UE2 compiler adds 'export editinline' to a variable if its class is 'instanced'.
-                    // It'd also copy the object if we wrote that down, and then the variable has the 'CtorLink' flag.
+                    // The UE2 compiler adds 'export editinline' to variables with an 'instanced' class.
+                    // Don't write these out, because an explicit 'export editinline' also adds the 'CtorLink' flag.
                     bool isAutoInstanced = Package.ImportLinker != null
                                            && Package.Version >= 100
                                            && HasPropertyFlag(PropertyFlag.ExportObject)

@@ -9,7 +9,7 @@ namespace UELib.Core
         public partial class UByteCodeDecompiler
         {
             /// <summary>
-            /// A loop that was recognized by its jumps.
+            /// A loop we detected based on its jumps.
             ///
             /// for:   Init; Start: if (!cond) jump End; body; Step; jump Start; End:
             /// while: Start: if (!cond) jump End; body; jump Start; End:
@@ -20,14 +20,14 @@ namespace UELib.Core
                 public JumpIfNotToken Condition;
                 public Token? Init, Step;
 
-                /// The jump back to the start, null for a 'do' loop.
+                /// The jump back to the start. Null for 'do' loops.
                 public JumpToken? Back;
 
                 public string InitOutput = string.Empty;
 
                 public int Start, End;
 
-                /// The place that a 'continue' jumps to.
+                /// Target of 'continue'.
                 public int Continue;
 
                 public bool IsDoUntil;
@@ -35,14 +35,14 @@ namespace UELib.Core
                 public bool Contains(int position) => position >= Start && position < End;
             }
 
-            /// The index of each token that begins a statement.
+            /// Index of the first token of each statement.
             private readonly List<int> _Statements = new();
 
             private readonly List<Loop> _Loops = new();
 
             private Loop? FindLoop(Token condition) => _Loops.Find(loop => loop.Condition == condition);
 
-            /// Unreal 2 has a line number in front of almost everything.
+            /// Unreal 2 has line numbers in front of almost every statement.
             private Token SkipLineNumbers(Token token)
             {
                 if (token is not LineNumberToken)
@@ -56,7 +56,7 @@ namespace UELib.Core
                 return DeserializedTokens[index];
             }
 
-            /// The position that a jump to this statement has.
+            /// Jump offset of this statement.
             private int GetStatementPosition(Token token)
             {
                 int index = DeserializedTokens.IndexOf(token);
@@ -65,7 +65,7 @@ namespace UELib.Core
                 return DeserializedTokens[index].Position;
             }
 
-            /// The next case, or the line number in front of it.
+            /// The next case, or its line number.
             private ushort GetCaseEnd(CaseToken token)
             {
                 var next = DeserializedTokens.Find(t => t.Position == token.CodeOffset && t is not LineNumberToken);
@@ -98,12 +98,12 @@ namespace UELib.Core
                     }
                 }
 
-                // The outer loop comes first, so that it also opens first.
+                // Sort the outer loop first so it also opens first.
                 _Loops.Sort((a, b) => a.Start != b.Start ? a.Start.CompareTo(b.Start) : b.End.CompareTo(a.End));
 
                 foreach (var loop in _Loops)
                 {
-                    // The jump back to the start is part of the loop, so it doesn't need a label.
+                    // The jump back to the start is part of the loop, so we don't need a label here.
                     RemoveLabelReference(loop.Start);
                 }
 
@@ -133,7 +133,7 @@ namespace UELib.Core
                 int endIndex = statements.FindIndex(index, s => s.Position >= condition.CodeOffset);
                 if (endIndex == -1) endIndex = statements.Count;
 
-                // The last statement of the loop has to jump back to the condition.
+                // The last statement must jump back to the condition.
                 var back = statements[endIndex - 1];
                 if (endIndex - 1 <= index
                     || back.GetType() != typeof(JumpToken)
@@ -151,7 +151,7 @@ namespace UELib.Core
                     Back = (JumpToken)back
                 };
 
-                // Nothing else may jump to the start or the end of the body, or it wouldn't be a 'for'.
+                // This isn't a 'for' if there are other jumps to the start or the end of the body.
                 if (index > 0 && endIndex - 2 > index
                     && !jumps.Any(j => j != back && (j.CodeOffset == start || j.CodeOffset == loop.Continue))
                     && !_Labels.Any(l => l.Position == start && !l.Name.StartsWith("J0x", StringComparison.Ordinal))
@@ -254,9 +254,9 @@ namespace UELib.Core
             }
 
             /// <summary>
-            /// Turns a jump into 'continue' or 'break' if it does the same thing here.
+            /// Converts a jump to 'continue' or 'break' if they are equivalent.
             /// </summary>
-            /// <returns>null if it has to stay a goto.</returns>
+            /// <returns>null if we have to use a goto.</returns>
             private string? DecompileLoopJump(JumpToken jump, bool isElse)
             {
                 var loop = _Loops.LastOrDefault(l => l.Contains(jump.Position));
@@ -265,13 +265,13 @@ namespace UELib.Core
                     return null;
                 }
 
-                // Part of the loop itself
+                // This jump belongs to the loop itself
                 if (jump == loop.Back)
                 {
                     return string.Empty;
                 }
 
-                // Both belong to the innermost loop, and a 'break' may also belong to a switch.
+                // Both apply to the innermost loop, but 'break' can also apply to a switch.
                 var scope = _NestChain.FindLast(nest =>
                     nest.Type is NestManager.Nest.NestType.Loop or NestManager.Nest.NestType.ForEach
                     || (jump.CodeOffset == loop.End && nest.Type is NestManager.Nest.NestType.Switch
@@ -292,10 +292,10 @@ namespace UELib.Core
             }
 
             /// <summary>
-            /// Finds the end of the innermost switch that the jump is in, given that no loop sits in between.
+            /// Finds the end of the innermost switch around the jump. Assumes that there is no loop in between.
             ///
-            /// The compiler always writes a 'default' as the last part of a switch,
-            /// so the closest jump past it is where every 'break' goes to.
+            /// The compiler always emits a 'default' at the end of a switch,
+            /// so the closest jump past it is the target of every 'break'.
             /// </summary>
             /// <returns>-1 if the jump isn't in a switch, or if nothing breaks out of the switch.</returns>
             private int FindSwitchEnd(JumpToken jump)
@@ -352,7 +352,7 @@ namespace UELib.Core
                     return -1;
                 }
 
-                // A 'goto' can go to a label in the default, but almost every case ends with a 'break'.
+                // A 'goto' can jump to a label in the default, but most cases end with a 'break'.
                 var lastJumps = jumps
                     .Where(t => TokenAt((ushort)(t.Position + t.Size)) is CaseToken && !IsLoopJump(t))
                     .ToList();
@@ -365,7 +365,7 @@ namespace UELib.Core
                 || _Loops.Any(l => l.Contains(jump.Position) && (jump.CodeOffset == l.Continue || jump.CodeOffset == l.End));
 
             /// <summary>
-            /// Whether nothing comes between the 'default' and the end of the switch.
+            /// Checks if the 'default' is empty.
             /// </summary>
             private bool IsEmptyDefault(CaseToken defaultToken)
             {
@@ -396,7 +396,7 @@ namespace UELib.Core
                 int breakOffset = FindBreakOffset(switches.Peek().Position, defaultToken);
 
                 return breakOffset == end
-                       // Nothing breaks out of this switch, but there's a 'break' behind it that goes out of the switch around it.
+                       // This switch has no 'break', but the outer switch has one right after it.
                        || breakOffset == -1
                        && switches.Count > 1
                        && TokenAt((ushort)end) is JumpToken jump && jump.GetType() == typeof(JumpToken)

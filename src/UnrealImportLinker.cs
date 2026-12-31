@@ -8,15 +8,15 @@ using UELib.Services;
 namespace UELib
 {
     /// <summary>
-    /// Opens the packages that a package depends on, to get at the real classes, structs, enums and functions behind its imports.
+    /// Loads the dependencies of a package to resolve its imported classes, structs, enums and functions.
     ///
-    /// Assign it to <see cref="UnrealPackage.ImportLinker"/> before the package is initialized.
+    /// Must be assigned to <see cref="UnrealPackage.ImportLinker"/> before initializing the package.
     /// </summary>
     public sealed class UnrealImportLinker : IDisposable
     {
         private readonly UnrealPackage _Root;
 
-        /// Null while the package is loading, or if it could not be found or loaded.
+        /// Null while the package is loading, or if we couldn't find or load it.
         private readonly Dictionary<string, Dictionary<string, UObject>?> _Packages =
             new(StringComparer.OrdinalIgnoreCase);
 
@@ -31,12 +31,12 @@ namespace UELib
         private readonly HashSet<string> _NativePackages = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
-        /// The directories to look for packages in.
+        /// Package search paths.
         /// </summary>
         public List<string> Directories { get; }
 
         /// <summary>
-        /// The names of the packages that could not be found or loaded.
+        /// Names of the packages we couldn't find or load.
         /// </summary>
         public ISet<string> MissingPackages { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -51,7 +51,7 @@ namespace UELib
         }
 
         /// <summary>
-        /// Lists the directory itself, and the System folder of the game (and mod) that it is in.
+        /// Returns the directory itself, and the System folders of the game (and mod) it belongs to.
         /// </summary>
         public static IEnumerable<string> FindDirectories(string packageDirectory)
         {
@@ -70,9 +70,9 @@ namespace UELib
         }
 
         /// <summary>
-        /// Finds the object that the import refers to.
+        /// Resolves an import.
         /// </summary>
-        /// <returns>the object from the other package, or null if it is not an import or if it could not be found.</returns>
+        /// <returns>The imported object, or null if this is not an import or if we couldn't resolve it.</returns>
         public UObject? FindObject(UObject import)
         {
             if (import.ImportTable == null || import.Outer == null)
@@ -103,8 +103,8 @@ namespace UELib
         }
 
         /// <summary>
-        /// Finds the native function by its index.
-        /// Core and Engine are searched first, then the package itself and everything it depends on.
+        /// Finds a native function by index.
+        /// Searches Core and Engine first, followed by the package itself and its dependencies.
         /// </summary>
         public NativeTableItem? FindNative(ushort nativeIndex)
         {
@@ -153,7 +153,7 @@ namespace UELib
         }
 
         /// <summary>
-        /// The functions that a class or state declares itself, by name.
+        /// Functions declared in a class or state, by name.
         /// </summary>
         internal Dictionary<string, UFunction> GetFunctions(UStruct type)
         {
@@ -173,7 +173,7 @@ namespace UELib
         }
 
         /// <summary>
-        /// The operators that a class declares itself.
+        /// Operators declared in a class.
         /// </summary>
         internal List<UFunction> GetOperators(UStruct type)
         {
@@ -190,7 +190,7 @@ namespace UELib
         }
 
         /// <summary>
-        /// The classes with a struct or enum that the class uses.
+        /// Classes that declare a struct or enum used by this class.
         /// </summary>
         internal HashSet<UClass> GetTypeClasses(UClass type)
         {
@@ -215,7 +215,7 @@ namespace UELib
                 return objects;
             }
 
-            // Packages can depend on each other. Whoever asks for this one while it loads gets nothing.
+            // Handle circular dependencies. Returns null while the package is still loading.
             _Packages.Add(packageName, null);
 
             string? path = Directories
@@ -243,7 +243,7 @@ namespace UELib
                 MissingPackages.Add(packageName);
                 if (package != null)
                 {
-                    // Or it takes this linker down with it.
+                    // Detach the linker, otherwise Dispose would also dispose it.
                     package.ImportLinker = null;
                     package.Dispose();
                 }
@@ -255,7 +255,7 @@ namespace UELib
                 UnrealConfig.SuppressSignature = suppressSignature;
             }
 
-            // Everything we need is loaded. Let go of the file so that the game can still rebuild it.
+            // Close the file so the game can overwrite it. We've already loaded everything we need.
             package.Stream.Dispose();
             _OpenedPackages.Add(package);
 
@@ -279,7 +279,7 @@ namespace UELib
         }
 
         /// <summary>
-        /// Lets go of a package that used this linker too, or it stays in memory for as long as the linker does.
+        /// Removes a package that shares this linker. Otherwise, it would stay in memory until we dispose the linker.
         /// </summary>
         public void Forget(UnrealPackage package)
         {
@@ -319,7 +319,7 @@ namespace UELib
     internal static class UnrealImportLinkerExtensions
     {
         /// <summary>
-        /// Swaps an import for the real object, if the package that it is from could be opened.
+        /// Replaces an import with the actual object, if we were able to load its package.
         /// </summary>
         internal static T? Linked<T>(this T? obj)
             where T : UObject

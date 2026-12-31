@@ -41,7 +41,7 @@ namespace UELib.Core
         public override string GetFriendlyType()
         {
             string innerType = GetFriendlyInnerType();
-            // The compiler reads >> as an operator, e.g. array<delegate<OnFinished> >
+            // The compiler parses >> as an operator, e.g. array<delegate<OnFinished> >
             return innerType.EndsWith(">") && Package.ImportLinker != null
                 ? $"array<{innerType} >"
                 : $"array<{innerType}>";
@@ -55,10 +55,10 @@ namespace UELib.Core
                 return "@NULL";
             }
 
-            // The older compilers copy these from the array
+            // Older compilers copy these flags from the array
             if (Package.ImportLinker != null)
             {
-                // '>>' would be an operator
+                // The compiler would parse '>>' as an operator
                 return InnerProperty.IsClassType("ClassProperty")
                     ? $" {InnerProperty.GetFriendlyType()} "
                     : InnerProperty.GetFriendlyType();

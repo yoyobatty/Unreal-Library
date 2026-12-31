@@ -155,7 +155,7 @@ namespace UELib.Core
                                    .Select(field => (string)field.Name)
                                    .ToList();
 
-            // The events that the engine checks for only have a bit
+            // These are engine probe events, which only set a bit in the mask
             bool isUT3 = Package.Build.Name == UnrealPackage.GameBuild.BuildName.UT3;
             if (Package.Version < (uint)PackageObjectLegacyVersion.UE3 || isUT3)
             {
@@ -196,7 +196,7 @@ namespace UELib.Core
         }
 
         /// <summary>
-        /// The compiler only takes the functions of the class for 'ignores', and not those of another state.
+        /// The compiler only accepts class functions for 'ignores', not functions of other states.
         /// </summary>
         private bool CanIgnore(UFunction function) =>
             Package.ImportLinker == null
@@ -211,7 +211,7 @@ namespace UELib.Core
             // Remove functions from parent state, e.g. when overriding states.
             var definedFunctions = GetType() == typeof(UState)
                 ? EnumerateFields<UFunction>()
-                    // A function without a body, e.g. `function Bump(Actor Other);`, is not in the 'ignores' of a state without any.
+                    // If the state has no 'ignores', functions without a body were declared like that in the source, e.g. `function Bump(Actor Other);`
                     .Where(field => field.FunctionFlags.HasFlag(FunctionFlag.Defined) || IgnoreMask == ulong.MaxValue || !CanIgnore(field))
                 : EnumerateFields<UFunction>();
 

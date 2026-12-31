@@ -8,8 +8,8 @@ namespace UELib.Core
         public partial class UByteCodeDecompiler
         {
             /// <summary>
-            /// Rewrites an 'else' with nothing but an 'if' in it as 'else if'.
-            /// The byte-code is the same for both, but the compiler can't nest long chains.
+            /// Converts an 'else' that only contains an 'if' to 'else if'.
+            /// The byte-code is identical, but the compiler has a nesting limit.
             /// </summary>
             private static string MergeElseIf(string code)
             {
@@ -20,7 +20,7 @@ namespace UELib.Core
 
                 var lines = new List<string>(code.Split(new[] { "\r\n" }, StringSplitOptions.None));
 
-                // Start with the last one, so that the innermost chain is done first.
+                // Iterate backwards so we handle the innermost chain first.
                 for (int i = lines.Count - 1; i >= 0; --i)
                 {
                     string indent = GetIndent(lines[i]);
@@ -55,7 +55,7 @@ namespace UELib.Core
                 line.Substring(0, line.Length - line.TrimStart('\t', ' ').Length);
 
             /// <summary>
-            /// Whether the lines are one 'if', with any 'else' that belongs to it.
+            /// Checks if the lines are a single 'if', including its 'else' blocks.
             /// </summary>
             private static bool IsSingleIf(List<string> lines, int first, int last, string indent)
             {

@@ -33,7 +33,7 @@ namespace UELib.Core
         private const byte DoNotAppendName = 0x01;
         private const byte ReplaceNameMarker = 0x02;
 
-        // UE3 has its own way to write an empty array, e.g. VariableLinks.Empty
+        // UE3 has a separate syntax for empty arrays, e.g. VariableLinks.Empty
         private const string EmptyArray = ".Empty";
 
         private readonly UObject _Container; // tag source
@@ -131,7 +131,7 @@ namespace UELib.Core
                              .EnumerateFields()
                              .OfType<UProperty>())
                 {
-                    // Compare the text, the field may be from another package with its own name table.
+                    // Compare strings, because the field might be from a package with a different name table.
                     if (!string.Equals(field.Name, Name, StringComparison.OrdinalIgnoreCase))
                     {
                         continue;
@@ -174,8 +174,8 @@ namespace UELib.Core
         }
 
         /// <summary>
-        /// Whether the value is the copy of an inherited object that isn't a component.
-        /// The compiler makes that one by itself, and it finds a different object if we name it.
+        /// Checks if the value is a copy of an inherited object that isn't a component.
+        /// The compiler creates these automatically. If we write out the name, it resolves to a different object.
         /// </summary>
         internal bool IsInheritedObject()
         {
@@ -214,8 +214,8 @@ namespace UELib.Core
         }
 
         /// <summary>
-        /// Finds the name for a byte that is declared as an enum.
-        /// Only when linked, because otherwise most enums are out of reach and the output would be a mix of names and numbers.
+        /// Returns the enum tag for a byte property.
+        /// Only if the other packages are linked. We can't resolve most enums otherwise, and the output would contain a mix of names and numbers.
         /// </summary>
         private string? GetEnumTag(byte value)
         {
@@ -309,7 +309,7 @@ namespace UELib.Core
         public UDefaultProperty(UObject owner, UStruct? outer = null)
         {
             _Container = owner;
-            // The defaults of a struct are about its own fields, its class is just "ScriptStruct"
+            // Struct defaults refer to the fields of the struct. The class is always "ScriptStruct"
             _Outer = outer ?? _Container as UStruct ?? _Container.Class;
             Debug.Assert(_Outer != null);
             
@@ -378,7 +378,7 @@ namespace UELib.Core
         public bool Deserialize()
         {
             _TagPosition = _Buffer.Position;
-            // The last one may have been a struct
+            // The previous property might have been a struct
             _TypeData = default;
             ArrayIndex = -1;
             if (DeserializeNextTag())
@@ -401,9 +401,9 @@ namespace UELib.Core
         }
 
         /// <summary>
-        /// Finds where a struct really ends.
-        /// Some UT2004 packages (e.g. UnrealGame and XInterface) have structs saved with a wrong size,
-        /// the engine doesn't notice because it never looks at the size of a struct.
+        /// Determines the actual end of a struct.
+        /// Some UT2004 packages (e.g. UnrealGame and XInterface) contain structs with an incorrect size.
+        /// The engine ignores the size of structs, so this does not cause any problems in the game.
         /// </summary>
         private long? FindStructEnd()
         {
@@ -799,7 +799,7 @@ namespace UELib.Core
                     {
                         var value = _Buffer.ReadNameReference();
                         Record(nameof(value), value);
-                        // The compiler of Unreal 2 takes the quotes as a part of the name.
+                        // The Unreal 2 compiler treats the quotes as part of the name.
                         propertyValue = _Buffer.Package.Build.Name is UnrealPackage.GameBuild.BuildName.Unreal2 or UnrealPackage.GameBuild.BuildName.Unreal2XMP
                             ? value.ToString()
                             : $"\"{value}\"";
@@ -926,7 +926,7 @@ namespace UELib.Core
                         bool shouldInline = constantObject.Outer == _Container
                                             && !isPendingInline
                                             && !isInlined;
-                        // Every class gets its own copy of the objects that it inherits, those are not in the source.
+                        // Every class has copies of its inherited objects, but those are not in the source.
                         if (shouldInline
                             && _Buffer.Package.ImportLinker != null
                             && constantObject.Archetype != null)
@@ -937,7 +937,7 @@ namespace UELib.Core
                                 break;
                             }
 
-                            // The class can only change it where it was declared, that's next to the component.
+                            // We can only change this where the component is declared.
                             if (_Container.Archetype != null
                                 && !_Container.IsClassDefaultObject()
                                 && FindDeclaration(constantObject).Outer?.IsClassDefaultObject() == true)
@@ -1080,7 +1080,7 @@ namespace UELib.Core
                         var tagValues = new List<string>();
                         do
                         {
-                            // The engine left some elements behind that the struct has no room for, and the compiler refuses them.
+                            // The engine saved more elements than the struct can hold, and the compiler does not accept those.
                             if (tag.ArrayIndex > 0
                                 && _Container.Package.ImportLinker != null
                                 && tag.FindProperty<UProperty>(tag._Outer, out _) is { } tagProperty
@@ -1121,7 +1121,7 @@ namespace UELib.Core
                         if (arraySize == 0)
                         {
                             propertyValue = _Buffer.Version < (uint)PackageObjectLegacyVersion.UE3
-                                            // The compiler takes no 'none' for an array in a struct
+                                            // The compiler does not accept 'none' for arrays inside structs
                                             || _Buffer.Package.ImportLinker != null
                                             && (deserializeFlags & DeserializeFlags.WithinStruct) != 0
                                 ? "()"
@@ -1177,7 +1177,7 @@ namespace UELib.Core
                             break;
                         }
 
-                        // A plain array<byte> has one byte for each element, an array of enums has names.
+                        // array<byte> uses one byte per element, but arrays of enums use names.
                         _HasEnumNamesInArray = arrayType == PropertyType.ByteProperty
                                                && Size - sizeof(int) == arraySize * 8;
 
@@ -1202,7 +1202,7 @@ namespace UELib.Core
                                     LegacyDeserializeDefaultPropertyValue(arrayType, deserializeFlags);
                                 if ((_TempFlags & ReplaceNameMarker) != 0)
                                 {
-                                    // An inlined object already comes with its tabs
+                                    // Inlined objects are already indented
                                     elementValue = elementValue.TrimStart('\t', ' ');
                                     propertyValue += elementValue.Replace("%ARRAYNAME%", $"{Name}{elementAccessText}");
                                     _TempFlags = 0x00;
@@ -1345,19 +1345,19 @@ namespace UELib.Core
             var structProperty = (property as UArrayProperty)?.InnerProperty as UStructProperty ?? property as UStructProperty;
             var structType = structProperty?.Struct.Linked();
 
-            // An import has no fields.
+            // Imports have no fields.
             return structType?.ImportTable == null ? structType : null;
         }
 
         /// <summary>
-        /// Reads a struct that was saved without tags, all its values are right behind each other in the order of
-        /// its fields. The engine starts with the fields of the struct itself, those of its super come last.
+        /// Reads a struct without property tags. The values are stored in the order of
+        /// the fields, starting with those of the struct itself, followed by those of its super.
         /// </summary>
         private string DeserializeBinaryStruct(UStruct structType, DeserializeFlags deserializeFlags)
         {
             var values = new List<string>();
             long endPosition = _PropertyValuePosition + Size;
-            // UE3 also saves the transient fields when it's for the defaults of a class or struct.
+            // UE3 also serializes transient fields in the defaults of a class or struct.
             bool hasTransients = _Buffer.Version >= (uint)PackageObjectLegacyVersion.UE3
                                  && (_Container is UStruct || _Container.ObjectFlags.HasFlag(ObjectFlag.ClassDefaultObject));
 
@@ -1369,7 +1369,7 @@ namespace UELib.Core
             {
                 for (int i = 0; i < Math.Max(1, property.ArrayDim); ++i)
                 {
-                    // The struct got new fields after this was saved.
+                    // The package was saved before these fields were added.
                     if (_Buffer.Position >= endPosition)
                     {
                         return string.Join(",", values);

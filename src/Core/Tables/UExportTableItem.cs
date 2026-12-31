@@ -334,7 +334,7 @@ namespace UELib
         }
 
         /// <summary>
-        /// The 227 patch of Unreal saves which object another one was copied from, but only if it has this flag.
+        /// The 227 patch of Unreal stores the archetype of an object, but only if this flag is set.
         /// </summary>
         private bool HasUnreal227Archetype(IUnrealStream stream) =>
             stream.Package.IsUnreal227 && (ObjectFlags & 0x100) != 0;

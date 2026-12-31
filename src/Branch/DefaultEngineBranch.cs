@@ -443,7 +443,7 @@ namespace UELib.Branch
                 FunctionFlags[(int)FunctionFlag.Private] = (ulong)Flags.FunctionFlags.Private;
                 FunctionFlags[(int)FunctionFlag.Protected] = (ulong)Flags.FunctionFlags.Protected;
 
-                // Unreal 2 has no delegates, some of its replicated functions have the same flag.
+                // Unreal 2 has no delegates, but it uses the same flag for some replicated functions
                 if (linker.Build.Name is not (UnrealPackage.GameBuild.BuildName.Unreal2 or UnrealPackage.GameBuild.BuildName.Unreal2XMP))
                 {
                     FunctionFlags[(int)FunctionFlag.Delegate] = (ulong)Flags.FunctionFlags.Delegate;

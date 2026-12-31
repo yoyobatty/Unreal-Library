@@ -775,7 +775,7 @@ namespace UELib.Core
         public bool IsClassInterface()
         {
 #if VENGEANCE
-            // The same bit is ParseConfig in UT2004
+            // UT2004 uses the same bit for ParseConfig
             if (Package.Build == BuildGeneration.Vengeance && HasClassFlag(Flags.ClassFlags.VG_Interface))
             {
                 return true;

@@ -44,7 +44,7 @@ namespace UELib.Core
                 output += $"{UDecompilingState.Tabs}// Archetype: {PropertyDisplay.FormatLiteral(Archetype)}\r\n";
             }
 
-            // The same way as in the source of the games. Changes to an inherited object have no class.
+            // Same format as the original source. Overridden objects have no class.
             bool isLinked = Package.ImportLinker != null;
             string end = isLinked ? "End Object" : "end object";
 
@@ -81,8 +81,8 @@ namespace UELib.Core
         }
 
         /// <summary>
-        /// Whether this is an object that was declared in the default properties of a UE2 class.
-        /// Needs the other packages, because without them we can't tell what a class inherits.
+        /// Checks if this object was declared in the default properties of a UE2 class.
+        /// Requires the other packages, because we need to know what the class inherits.
         /// </summary>
         internal bool IsClassSubObject() =>
             Outer is UClass
@@ -98,12 +98,12 @@ namespace UELib.Core
             Package.Objects.Where(obj => obj.Outer == this && obj.IsClassSubObject());
 
         /// <summary>
-        /// A class can declare objects without using them in any of its properties.
+        /// Classes can declare objects without referencing them in a property.
         /// </summary>
         internal bool HasSubObjects() => this is UClass && EnumerateSubObjects().Any();
 
         /// <summary>
-        /// Decompiles the objects that the last one mentioned, and in turn the ones that those mention.
+        /// Recursively decompiles all objects referenced by the previous one.
         /// </summary>
         private static string DecompileSiblingSubObjects()
         {
@@ -119,7 +119,7 @@ namespace UELib.Core
         }
 
         /// <summary>
-        /// Whether this is only a copy of an object that a parent class declared.
+        /// Checks if this is a copy of an object declared in a super class.
         /// </summary>
         internal bool IsInheritedSubObject()
         {
@@ -182,7 +182,7 @@ namespace UELib.Core
                         && Properties[i].ArrayIndex <= 0
                         && Properties[i + 1].ArrayIndex > 0)
                     {
-                        // Any inlined objects are written in front of the property
+                        // Inlined objects are written before the property
                         int nameIndex = propertyText.LastIndexOf(UDecompilingState.Tabs + Properties[i].Name + "=", StringComparison.Ordinal);
                         nameIndex = nameIndex == -1 || propertyText.StartsWith(Properties[i].Name + "=", StringComparison.Ordinal)
                             ? 0
@@ -210,7 +210,7 @@ namespace UELib.Core
 
                 output += propertiesText;
 
-                // And the ones that nothing refers to.
+                // Unreferenced objects
                 if (this is UClass)
                 {
                     foreach (var obj in EnumerateSubObjects().Where(obj => !IsInlined(obj)))

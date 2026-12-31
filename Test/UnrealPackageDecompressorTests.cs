@@ -11,7 +11,7 @@ public class UnrealPackageDecompressorTests
     [TestMethod]
     public void TestLZO()
     {
-        // 3 new bytes, copy 6 from 3 bytes back, end
+        // 3 literals, copy 6 bytes from offset -3, end
         byte[] input = { 17 + 3, (byte)'a', (byte)'b', (byte)'c', 0xA8, 0x00, 0x11, 0x00, 0x00 };
         var output = new byte[9];
         UnrealPackageDecompressor.DecompressLZO(input, output, 0, output.Length);
@@ -22,7 +22,7 @@ public class UnrealPackageDecompressorTests
     [TestMethod]
     public void TestBadLZO()
     {
-        // Copies from before the start
+        // Offset is out of range
         byte[] input = { 17 + 1, (byte)'a', 0xA8, 0x00, 0x11, 0x00, 0x00 };
 
         Assert.ThrowsExactly<InvalidDataException>(

@@ -4,7 +4,7 @@ using UELib.UnrealScript;
 namespace UELib.Core
 {
     /// <summary>
-    /// Button Property, only in the 227 patch of Unreal. A button in the property window of the editor.
+    /// Button Property, only in the 227 patch of Unreal. Displays a button in the property window of the editor.
     /// </summary>
     [UnrealRegisterClass]
     public class UButtonProperty : UProperty

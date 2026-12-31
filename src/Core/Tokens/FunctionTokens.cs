@@ -48,7 +48,7 @@ namespace UELib.Core
                         case SkipToken when t.Children.Count > 0:
                             return GetInfixOperPrecedence(t.Children[0]);
 
-                        // Won't be written
+                        // Not part of the output
                         case PrimitiveCastToken cast when t.Children.Count > 0 && Decompiler.IsImplicitCast(cast):
                             return GetInfixOperPrecedence(t.Children[0]);
 
@@ -71,7 +71,7 @@ namespace UELib.Core
                     if (childPrecedence == 0)
                         return t.Decompile();
 
-                    // Operators go from left to right, e.g. A - (B - C)
+                    // Operators are left-associative, e.g. A - (B - C)
                     return childPrecedence > parentPrecedence || (isRightOperand && childPrecedence == parentPrecedence)
                            || Decompiler._ParenthesizedTokens.Contains(t)
                         ? $"({t.Decompile()})"
@@ -110,7 +110,7 @@ namespace UELib.Core
                     AssertSkipCurrentToken<EndFunctionParmsToken>();
 
                     // Only space out if we have a non-symbol operator name.
-                    // Also for '- 1', because the compiler turns '-1' into a single number.
+                    // Also handles '- 1', because the compiler treats '-1' as a single number.
                     return NeedsSpace(operatorName) || (operatorName == "-" && operand.Length > 0 && char.IsDigit(operand[0]))
                         ? $"{operatorName} {operand}"
                         : $"{operatorName}{operand}";
@@ -159,7 +159,7 @@ namespace UELib.Core
                     {
                     next:
                         var t = NextToken();
-                        // A mark that Unreal 227 puts in front of some string arguments, it's not in the source.
+                        // Unreal 227 adds this token to some string arguments. It has no equivalent in the source.
                         if (t is NativeFunctionToken { NativeItem: { Function: null, ByteToken: 209 } } && Package.IsUnreal227)
                         {
                             t.Decompile();
@@ -181,7 +181,7 @@ namespace UELib.Core
                         {
                             // Skipped optional parameters
                             case EmptyParmToken _:
-                                // The first one has no ',' in front of it, e.g. SetLightProperties(, NewColor)
+                                // There is no ',' before the first one, e.g. SetLightProperties(, NewColor)
                                 if (i > 0 || Package.Version < (uint)PackageObjectLegacyVersion.UE3)
                                 {
                                     output.Append(v);
@@ -191,7 +191,7 @@ namespace UELib.Core
 
                             // End ")"
                             case EndFunctionParmsToken _:
-                                // The older compilers only write a skipped parameter if there is a ',' for it.
+                                // Older compilers only emit a skipped parameter if there is a ',' for it.
                                 if (Package.ImportLinker == null || Package.Version >= (uint)PackageObjectLegacyVersion.UE3)
                                 {
                                     output = new StringBuilder(output.ToString().TrimEnd(','));
@@ -226,7 +226,7 @@ namespace UELib.Core
             {
                 public UFunction Function;
 
-                /// An operator from another package is only known as one if that package is open too.
+                /// We can only recognize operators from other packages if those packages are loaded.
                 public UFunction LinkedFunction => Function.Linked() ?? Function;
 
                 public override void Deserialize(IUnrealStream stream)
@@ -257,7 +257,7 @@ namespace UELib.Core
                     {
                         // Calling Super??.
                         bool isOtherObject = Parent is ContextToken && Parent.Children.IndexOf(this) == 1;
-                        // The compiler only skips the lookup by name for a final function, or if it was told to with 'super'
+                        // The compiler only skips the virtual lookup for final functions and explicit 'super' calls
                         bool isSuper = Package.ImportLinker != null
                                        && Function.Linked() is { ExportTable: not null } linkedFunction
                                        && !linkedFunction.FunctionFlags.HasFlag(FunctionFlag.Final)
@@ -396,7 +396,7 @@ namespace UELib.Core
                 {
                     get
                     {
-                        // The packages may still be loading when the token is created, so look it up as late as possible.
+                        // The packages might still be loading when we create the token, so resolve this as late as possible.
                         if (!_IsLinked)
                         {
                             _IsLinked = true;
@@ -414,8 +414,8 @@ namespace UELib.Core
                 }
 
                 /// <summary>
-                /// The 227 patch of Unreal has arrays, maps and a conditional operator, but its compiler writes them as native
-                /// functions that aren't declared anywhere (except for some of the array functions).
+                /// The 227 patch of Unreal has arrays, maps and a conditional operator. The compiler emits those as native
+                /// functions without a declaration (except for some of the array functions).
                 /// </summary>
                 private string? DecompileUnreal227()
                 {
@@ -429,7 +429,7 @@ namespace UELib.Core
                     {
                         case 401:
                         {
-                            // The parameter is written as an object, e.g. FloatProperty'Package.Class.Function.Param'
+                            // The parameter is stored as an object, e.g. FloatProperty'Package.Class.Function.Param'
                             var parameter = NextToken() as ObjectConstToken;
                             string name = parameter?.ObjectRef?.Name ?? string.Empty;
                             AssertSkipCurrentToken<EndFunctionParmsToken>();
@@ -440,13 +440,13 @@ namespace UELib.Core
                         case 542:
                         {
                             string condition = DecompileNext();
-                            // How much to skip if it's false or true
+                            // Number of bytes to skip if the condition is false or true
                             NextToken();
                             string ifTrue = DecompileNext();
                             string ifFalse = DecompileNext();
                             AssertSkipCurrentToken<EndFunctionParmsToken>();
 
-                            // The compiler only keeps the first number of e.g. return (A == 4 ? 255 : B);
+                            // The compiler only emits the first number of e.g. return (A == 4 ? 255 : B);
                             return Parent is ReturnToken or LetToken
                                 ? $"{condition} ? {ifTrue} : {ifFalse}"
                                 : $"({condition} ? {ifTrue} : {ifFalse})";
@@ -472,7 +472,7 @@ namespace UELib.Core
                                 return $"{array}.{method}({DecompileParms()})";
                             }
 
-                            // The name of a field comes first if the array has structs
+                            // For arrays of structs, the field name comes first
                             bool hasField = DecompileNext() == "true";
                             string field = hasField && NextToken() is ObjectConstToken { ObjectRef: { } property }
                                 ? $"{property.Name}, "
@@ -513,7 +513,7 @@ namespace UELib.Core
 
                     switch (NativeItem.Type)
                     {
-                        // UT99 v469 has dynamic arrays, but these functions aren't declared anywhere.
+                        // UT99 v469 has dynamic array functions without a declaration.
                         case FunctionType.Function when Package.Version < 100 && NativeItem is { Function: null, ByteToken: >= 640 and <= 642 }:
                             string array = DecompileUnaryOperand(NextToken());
                             string arguments = DecompileParms();

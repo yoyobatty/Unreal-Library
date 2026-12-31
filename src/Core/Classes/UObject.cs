@@ -400,7 +400,7 @@ namespace UELib.Core
 
         internal static bool IsComponentClass(UClass @class)
         {
-            // The name isn't enough for e.g. UTVehicleWheel, and Dishonored has classes that only sound like one.
+            // We can't rely on the name, e.g. UTVehicleWheel is a component, and Dishonored has classes with misleading names.
             if (@class.Package?.ImportLinker != null)
             {
                 var supers = @class.EnumerateSuper(@class).ToList();
@@ -431,7 +431,7 @@ namespace UELib.Core
         }
 
         /// <summary>
-        /// Whether this is the object with the default properties of a UE3 class.
+        /// Checks if this is the default object of a UE3 class.
         /// </summary>
         internal bool IsClassDefaultObject() =>
             Package.Version >= (uint)PackageObjectLegacyVersion.UE3
@@ -615,7 +615,7 @@ namespace UELib.Core
 
         public bool IsProtected()
         {
-            // Unreal 2 has no flag for it, it only takes the public one away. A private variable has the final flag there.
+            // Unreal 2 has no private flag. Instead, it removes the public flag. Private variables have the final flag.
             if (Package.Build.Name is UnrealPackage.GameBuild.BuildName.Unreal2 or UnrealPackage.GameBuild.BuildName.Unreal2XMP)
             {
                 return !ObjectFlags.HasFlag(ObjectFlag.Public) && !ObjectFlags.HasFlag(ObjectFlag.Final);

@@ -198,8 +198,8 @@ namespace UELib.Core
 
                 public override string Decompile()
                 {
-                    // The compiler reads a package such as '2K4Menus' as a number, and it stops at a group such as '(All)',
-                    // but it can find the object by its name alone.
+                    // The compiler can't parse packages such as '2K4Menus' (number) or groups such as '(All)',
+                    // but it can find the object without them.
                     if (ObjectRef != null
                         && Package.ImportLinker != null
                         && Package.Version < (uint)PackageObjectLegacyVersion.UE3

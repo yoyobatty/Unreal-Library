@@ -39,7 +39,7 @@ namespace UELib.Core
 
         // Introduction of the change from expands to extends.
         private const uint ExtendsVersion = 69;
-        // UT99 and Unreal 227 have version 69 as well, those only know nousercreate.
+        // UT99 and Unreal 227 also use version 69, but only support nousercreate.
         protected const uint PlaceableVersion = 70;
 
         protected string FormatNative()

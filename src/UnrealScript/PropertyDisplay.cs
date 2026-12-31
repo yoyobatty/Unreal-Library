@@ -85,7 +85,7 @@ namespace UELib.UnrealScript
         }
 
         /// <summary>
-        /// Writes the shortest number that is still exactly the same float when it's compiled again.
+        /// Returns the shortest representation that compiles to exactly the same float.
         /// </summary>
         public static string FormatLiteral(float input)
         {
@@ -112,7 +112,7 @@ namespace UELib.UnrealScript
             return number.IndexOf('.') == -1 ? number + ".0" : number;
         }
 
-        // The script compiler doesn't know numbers like 1E-05
+        // The script compiler does not support scientific notation, e.g. 1E-05
         private static string ExpandExponent(string number, int exponent)
         {
             string sign = number[0] == '-' ? "-" : string.Empty;

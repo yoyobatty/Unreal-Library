@@ -11,8 +11,8 @@ namespace UELib.Core
         public partial class UByteCodeDecompiler
         {
             /// <summary>
-            /// The byte-code only has a number for an enum tag, and an 'int' cast around every enum that is compared.
-            /// With the other packages linked we can look at what the number is compared with, assigned or passed to.
+            /// The byte-code only stores the value of an enum tag, and adds an 'int' cast to every enum that is compared.
+            /// If the other packages are linked, we can determine the enum from the other operand, the assigned variable or the parameter.
             /// </summary>
             private readonly Dictionary<Token, UEnum> _EnumConstants = new();
 
@@ -33,7 +33,7 @@ namespace UELib.Core
             }
 
             /// <summary>
-            /// Adds the cast that is needed to assign a plain byte to an enum. There is no trace of it in the byte-code.
+            /// Adds the cast required to assign a byte to an enum. The byte-code does not contain this cast.
             /// </summary>
             private string FormatEnumCast(Token token, string output)
             {
@@ -44,7 +44,7 @@ namespace UELib.Core
             }
 
             /// <summary>
-            /// The UE1 compiler turns an enum into an int right away, e.g. NetMode != NM_Standalone has a 0.
+            /// The UE1 compiler converts enums to int immediately, e.g. NetMode != NM_Standalone contains a 0.
             /// </summary>
             private bool IsFoldedEnum(Token token) =>
                 _Package.Version < 100 && token is (IntZeroToken or IntOneToken or IntConstByteToken or IntConstToken);
@@ -53,7 +53,7 @@ namespace UELib.Core
 
             /// <summary>
             /// Finds the name for a constant that is read from another class, e.g. Stats.MaxKills.
-            /// The byte-code only has its value.
+            /// The byte-code only contains its value.
             /// </summary>
             private string? FindConstant(Token context, Token constantToken, string value)
             {
@@ -108,7 +108,7 @@ namespace UELib.Core
                             switches.Push(FindEnum(token.Children.FirstOrDefault(), null));
                             break;
 
-                        // The compiler always ends a switch with a default
+                        // The compiler always adds a default to a switch
                         case CaseToken { IsDefault: true } when switches.Count > 0:
                             switches.Pop();
                             break;
@@ -154,7 +154,7 @@ namespace UELib.Core
                     }
                 }
 
-                // Now that all of the casts are known
+                // We can only do this after resolving all casts
                 foreach (var (token, type) in _RequiredTypes)
                 {
                     RestoreExplicitCast(token, type);
@@ -178,7 +178,7 @@ namespace UELib.Core
             }
 
             /// <summary>
-            /// The type of an expression, as far as it has one that a number can be.
+            /// Returns the type of an expression, if it's one that a number can be converted to.
             /// </summary>
             private string? FindTypeName(Token token) => token switch
             {
@@ -216,8 +216,8 @@ namespace UELib.Core
 
                     ResolveOperatorCasts(call, function);
 
-                    // UT99 v469 reads the first number on the right side as the type of the left side,
-                    // 4 * W would be done with floats in WinWidth - 4 * W, but not in WinWidth - (4 * W)
+                    // UT99 v469 converts the first number on the right side to the type of the left side,
+                    // so WinWidth - 4 * W uses floats, but WinWidth - (4 * W) does not
                     if (_Package.Version < 100 && !_Package.IsUnreal227 && arguments.Count > 2
                         && arguments[1] is PrimitiveCastToken { CastOpCode: CastToken.IntToFloat, Children: { Count: > 0 } number }
                         && number[0] is FunctionToken { Children: { Count: > 0 } factors } && IsConstantNumber(factors[0])
@@ -259,7 +259,7 @@ namespace UELib.Core
                     return;
                 }
 
-                // Canvas.Style is only a byte, but its name fits with ERenderStyle.
+                // Canvas.Style is a byte, but its name matches ERenderStyle.
                 string? enumName = FindEnum(property)?.Name;
                 var @enum = FindClass(token.Children[0], null) is { } @class
                     ? new UStruct[] { @class }
@@ -282,7 +282,7 @@ namespace UELib.Core
             {
                 token = StripByteToInt(token);
 
-                // Any two enums can be compared
+                // The compiler can compare different enums
                 if (!isCompared || token is ByteConstToken or PrimitiveCastToken or ConditionalToken)
                 {
                     SetEnum(token, @enum);
@@ -301,7 +301,7 @@ namespace UELib.Core
 
                 switch (token)
                 {
-                    // A number only becomes an enum with an explicit cast
+                    // Numbers need an explicit cast
                     case PrimitiveCastToken cast when cast.CastOpCode is CastToken.IntToByte
                         or CastToken.FloatToByte
                         or CastToken.BoolToByte
@@ -322,7 +322,7 @@ namespace UELib.Core
 
                         break;
 
-                    // Neither does a plain byte, or a different enum
+                    // So do bytes and other enums
                     default:
                         if (FindProperty(token, null) is UByteProperty property
                             && !IsSameEnum(property.Enum, @enum))
@@ -338,7 +338,7 @@ namespace UELib.Core
             private static bool IsSameEnum(UEnum? a, UEnum b) =>
                 a != null && IsSameName(a, b) && IsSameName(a.Outer, b.Outer);
 
-            // As text, because a UName is only equal to one from the same package
+            // Compare strings, because UNames from different packages are never equal
             private static bool IsSameName(UObject? a, UObject? b) =>
                 string.Equals(a?.Name, b?.Name, StringComparison.OrdinalIgnoreCase);
 
@@ -360,7 +360,7 @@ namespace UELib.Core
             };
 
             /// <summary>
-            /// Finds the property that has the type of an expression.
+            /// Returns the property that determines the type of an expression.
             /// </summary>
             private UProperty? FindProperty(Token? token, UStruct? context) => token switch
             {
@@ -453,7 +453,7 @@ namespace UELib.Core
 
                 if (context == null)
                 {
-                    // A state can have functions of its own
+                    // States can declare functions too
                     var state = _Container as UState ?? _Container.Outer as UState;
                     if (state != null && state is not UClass && FindFunction(state, name) is { } function)
                     {
@@ -467,7 +467,7 @@ namespace UELib.Core
             }
 
             /// <summary>
-            /// Finds out how to call a function of a super class or state, the same way as the UE2 compiler looks it up.
+            /// Determines how to call a function of a super class or state. Uses the same lookup order as the UE2 compiler.
             /// </summary>
             /// <returns>"super", "super(ClassName)" or null if it isn't either of those.</returns>
             private string? FindSuperName(UFunction function)
@@ -480,7 +480,7 @@ namespace UELib.Core
                 function = function.Linked()!;
                 string name = function.Name;
 
-                // A function has no super to look in, so 'super' begins with the state or class that the function is in.
+                // Functions have no super to search, so 'super' starts at the state or class of the function.
                 var scope = _Container is UFunction ? _Container.Outer as UStruct : _Container;
                 var state = scope is UState and not UClass ? scope : null;
                 while (scope != null && scope.Super == null)
@@ -493,7 +493,7 @@ namespace UELib.Core
                     return "super";
                 }
 
-                // e.g. super(Pawn), but the state of that class comes first if we are in a state with the same name.
+                // e.g. super(Pawn). If the class has a state with the same name, the compiler searches that first.
                 for (var type = FindContainerClass(); type != null; type = (UClass?)type.Super.Linked())
                 {
                     var superState = state != null

@@ -697,7 +697,7 @@ namespace UELib
         private MemoryStream? _DecompressedData;
 
         /// <summary>
-        /// Whether this reads the decompressed data, which has other offsets than the file.
+        /// True if this stream reads decompressed data. The offsets do not match the file in that case.
         /// </summary>
         public bool IsDecompressed => _DecompressedData != null;
 
@@ -708,7 +708,7 @@ namespace UELib
         }
 
         /// <summary>
-        /// Saves the package without its compression, games can load it like that too.
+        /// Saves the decompressed package. Games can load these too.
         /// </summary>
         public void SaveDecompressed(string path)
         {
@@ -721,9 +721,9 @@ namespace UELib
         }
 
         /// <summary>
-        /// Forgets what was read ahead, for when the file has changed.
+        /// Discards the read buffer after the file was modified.
         /// </summary>
-        /// <param name="data">the new bytes, a decompressed package isn't read from the file again.</param>
+        /// <param name="data">The new data. Required for decompressed packages because we don't read those from the file again.</param>
         public void Refresh(long offset, byte[] data)
         {
             if (_DecompressedBytes != null)
